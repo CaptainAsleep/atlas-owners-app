@@ -2722,9 +2722,10 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
 }
 
 const GAME_TYPES = [
-  { key: "OUTDOOR", label: "Outdoor Rec Play" },
+  { key: "OUTDOOR", label: "Open Play" },
   { key: "MILSIM", label: "MilSim" },
   { key: "INDOOR", label: "Indoor" },
+  { key: "SPEEDSOFT", label: "Speedsoft" },
   { key: "TOURNAMENT", label: "Tournament" },
 ];
 // Patch rules can also target Major (organizer) events, which carry
