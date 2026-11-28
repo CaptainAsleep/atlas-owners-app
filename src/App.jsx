@@ -3194,6 +3194,17 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     }
   };
   const [maxCapacity, setMaxCapacity] = useState(existing?.maxCapacity || "");
+  // Ticket sales cutoff (2026-11-28): optional date + time, the event's own
+  // wall clock (same as date/startTime). Empty = sell until the event ends.
+  const [salesCloseDate, setSalesCloseDate] = useState(existing?.salesCloseDate || "");
+  const [salesCloseTime, setSalesCloseTime] = useState(existing?.salesCloseTime || "23:59");
+  // Rough editor-side check (no time zone math needed: both are the event's
+  // wall clock). The real rule is salesCutoffMs in the player app/functions.
+  const salesLastDay = endDate || date;
+  const salesCutoffIgnored = !!salesCloseDate && !!salesLastDay && (
+    salesCloseDate > salesLastDay
+    || (salesCloseDate === salesLastDay && /^\d{2}:\d{2}$/.test(endTime || "") && (salesCloseTime || "23:59") >= endTime)
+  );
   const [type, setType] = useState(existing?.type || "OUTDOOR");
   const [description, setDescription] = useState(existing?.description || "");
   const [imageUrl, setImageUrl] = useState(existing?.imageUrl || null);
@@ -3275,6 +3286,8 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     title !== snapshot.title || date !== snapshot.date || endDate !== snapshot.endDate ||
     startTime !== snapshot.startTime || endTime !== snapshot.endTime || briefingTime !== snapshot.briefingTime || price !== snapshot.price || maxCapacity !== snapshot.maxCapacity ||
     dayOfPrice !== (existing?.dayOfPrice || "") ||
+    salesCloseDate !== (existing?.salesCloseDate || "") ||
+    (!!salesCloseDate && salesCloseTime !== (existing?.salesCloseTime || "23:59")) ||
     type !== snapshot.type || description !== snapshot.description || imageUrl !== snapshot.imageUrl ||
     (venueMode && (
       hostName !== (existing?.hostName ?? defaultHostName) ||
@@ -3475,6 +3488,8 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         : null;
     })(),
     maxCapacity: maxCapacity ? parseInt(maxCapacity, 10) : null,
+    salesCloseDate: salesCloseDate || null,
+    salesCloseTime: salesCloseDate ? (salesCloseTime || "23:59") : null,
     type,
     description: description.trim(),
     imageUrl: imageUrl || null,
@@ -3560,6 +3575,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     ["Where", venueMode ? ([venueName, venueCity].filter(Boolean).join(", ") || "—") : (field?.name || "—")],
     ["Price", isFreeEvent ? "Free" : (displayPrice(price) || "—")],
     ["Capacity", String(maxCapacity || "").trim() ? String(maxCapacity) : "No limit"],
+    ["Ticket sales close", salesCloseDate && !salesCutoffIgnored ? `${salesCloseDate} · ${formatTimeStr(salesCloseTime || "23:59")}` : "When the event ends"],
     ["Waiver", String(waiverText || "").trim() ? "Yes" : "None"],
     ["Check-in patch", patchImageUrl ? "Yes" : "None"],
   ];
@@ -3795,6 +3811,28 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
                 : "Charge more on game day: the price above becomes the prepay price, and this one applies from midnight on the event date."}
             </p>
           </>
+        )}
+        <div className="flex gap-3">
+          <div className="flex-1">
+            <TextField label="Stop selling tickets on (optional)" value={salesCloseDate} onChange={setSalesCloseDate} type="date" />
+          </div>
+          {salesCloseDate && (
+            <div className="flex-1">
+              <TextField label="At" value={salesCloseTime} onChange={setSalesCloseTime} type="time" />
+            </div>
+          )}
+        </div>
+        <p className="text-[11px] mb-3 -mt-2" style={{ ...body, color: salesCutoffIgnored ? T.alert : T.ashDim }}>
+          {!salesCloseDate
+            ? "Leave blank to sell tickets until the event ends."
+            : salesCutoffIgnored
+              ? "That's after the event ends, so it won't change anything — tickets sell until the event ends."
+              : `Sales stop ${salesCloseDate} at ${formatTimeStr(salesCloseTime || "23:59")}, local time. After that nobody can book, including walk-ups at the gate. Team tickets already bought can still be claimed.`}
+        </p>
+        {salesCloseDate && !salesCutoffIgnored && !isFreeEvent && hasDayOfPrice && date && salesCloseDate < date && (
+          <p className="text-[11px] mb-3 -mt-1" style={{ ...body, color: T.alert }}>
+            Sales close before game day, so the day-of price will never apply.
+          </p>
         )}
         {!isFreeEvent && projectedRevenue && (
           <p className="text-[12px] mb-3 -mt-1" style={{ ...body, color: T.ashDim }}>

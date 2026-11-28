@@ -134,11 +134,11 @@ export function useOwnerEventActions() {
     if (original.isMajor) {
       const { bookedCount, createdAt, ...majorRest } = rest;
       const ref = doc(collection(db, "events"));
-      await setDoc(ref, { ...majorRest, date: "", draft: true, title: `${original.title} (Copy)`, createdAt: serverTimestamp() });
+      await setDoc(ref, { ...majorRest, date: "", salesCloseDate: null, salesCloseTime: null, draft: true, title: `${original.title} (Copy)`, createdAt: serverTimestamp() });
       return ref.id;
     }
     const ref = doc(collection(db, "events"));
-    await setDoc(ref, { ...rest, date: "", draft: true, title: `${original.title} (Copy)` });
+    await setDoc(ref, { ...rest, date: "", salesCloseDate: null, salesCloseTime: null, draft: true, title: `${original.title} (Copy)` });
     return ref.id;
   }
 
