@@ -2174,6 +2174,10 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
   // Whole years; blank = no minimum. Enforced for real server-side when a
   // parent books a child (resolveAttendees in the players app's functions).
   const [minimumAge, setMinimumAge] = useState(field.minimumAge ? String(field.minimumAge) : "");
+  // Youth rules (2026-11-28): optional "with a legal guardian" age band and
+  // full-face age. Enforced server-side (functions/youthRules.js).
+  const [minAgeWithGuardian, setMinAgeWithGuardian] = useState(field.minAgeWithGuardian ? String(field.minAgeWithGuardian) : "");
+  const [fullFaceUnderAge, setFullFaceUnderAge] = useState(field.fullFaceUnderAge ? String(field.fullFaceUnderAge) : "");
   const [address, setAddress] = useState(field.address || "");
   // field.city is stored (and read by the player app) as a single combined
   // "City, ST" string — split it here just for a better editing experience.
@@ -2268,6 +2272,8 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
   const [snapshot, setSnapshot] = useState({
     imageUrl: field.imageUrl || null, name: field.name || "", address: field.address || "",
     minimumAge: field.minimumAge ? String(field.minimumAge) : "",
+    minAgeWithGuardian: field.minAgeWithGuardian ? String(field.minAgeWithGuardian) : "",
+    fullFaceUnderAge: field.fullFaceUnderAge ? String(field.fullFaceUnderAge) : "",
     city: (field.city || "").split(",")[0]?.trim() || "", state: (field.city || "").split(",")[1]?.trim() || "",
     phone: field.phone || "", email: field.email || "", website: field.website || "",
     about: field.about || "", amenities: field.amenities || [],
@@ -2277,6 +2283,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
   });
   const hasChanges =
     imageUrl !== snapshot.imageUrl || name !== snapshot.name || address !== snapshot.address || minimumAge !== snapshot.minimumAge ||
+    minAgeWithGuardian !== snapshot.minAgeWithGuardian || fullFaceUnderAge !== snapshot.fullFaceUnderAge ||
     city !== snapshot.city || state !== snapshot.state ||
     phone !== snapshot.phone || email !== snapshot.email || website !== snapshot.website ||
     about !== snapshot.about ||
@@ -2408,9 +2415,15 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
       const combinedCity = state.trim() ? `${city.trim()}, ${state.trim()}` : city.trim();
       const minAgeNum = parseInt(minimumAge, 10);
       const cleanMinAge = Number.isInteger(minAgeNum) && minAgeNum > 0 && minAgeNum <= 99 ? minAgeNum : null;
+      const guardianNum = parseInt(minAgeWithGuardian, 10);
+      const cleanGuardian = cleanMinAge && Number.isInteger(guardianNum) && guardianNum > 0 && guardianNum < cleanMinAge ? guardianNum : null;
+      const fullFaceNum = parseInt(fullFaceUnderAge, 10);
+      const cleanFullFace = Number.isInteger(fullFaceNum) && fullFaceNum > 0 && fullFaceNum <= 18 ? fullFaceNum : null;
       await updateFieldProfile(field.id, {
         name, address, city: combinedCity, phone, email, website, about, amenities, rules, chrono, rentals: cleanRentals, imageUrl,
         minimumAge: cleanMinAge,
+        minAgeWithGuardian: cleanGuardian,
+        fullFaceUnderAge: cleanFullFace,
         // Explicitly cleared, not just omitted — hours are per-event now,
         // not per-field, so this actively wipes any stale value already
         // sitting on a field's document rather than leaving it dangling.
@@ -2429,7 +2442,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
         notes: shipNotes.trim(),
       });
       setSnapshot({
-        imageUrl, name, address, minimumAge, city, state, phone, email, website, about, amenities, rulesText, chronoLimits, rentals, savedWaivers,
+        imageUrl, name, address, minimumAge, minAgeWithGuardian: cleanGuardian ? String(cleanGuardian) : "", fullFaceUnderAge: cleanFullFace ? String(cleanFullFace) : "", city, state, phone, email, website, about, amenities, rulesText, chronoLimits, rentals, savedWaivers,
         shipRecipient, shipLine1, shipLine2, shipCity, shipState, shipZip, shipNotes,
       });
       setSaved(true);
@@ -2602,6 +2615,25 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
         <TextField value={minimumAge} onChange={setMinimumAge} type="number" placeholder="Leave blank for no minimum" />
         <p className="text-[11px] mb-4" style={{ ...body, color: T.ashFaint }}>
           Parents can bring children who meet this age, counted on the event's start date. Blank means no minimum.
+        </p>
+
+        <Eyebrow>Younger Players With a Legal Guardian (optional)</Eyebrow>
+        <TextField value={minAgeWithGuardian} onChange={setMinAgeWithGuardian} type="number" placeholder="e.g. 12 — blank to turn off" />
+        <p className="text-[11px] mb-4" style={{ ...body, color: parseInt(minAgeWithGuardian, 10) > 0 && !(parseInt(minAgeWithGuardian, 10) < parseInt(minimumAge, 10)) ? T.alert : T.ashFaint }}>
+          {parseInt(minAgeWithGuardian, 10) > 0 && !(parseInt(minAgeWithGuardian, 10) < parseInt(minimumAge, 10))
+            ? "Set a minimum age above this one first, or this won't apply."
+            : "Children from this age up to your minimum age can play only with their legal guardian on site: playing, or confirmed at booking. Your roster flags them."}
+        </p>
+
+        <label className="flex items-center gap-2 mb-2 text-[13px] font-medium" style={{ ...body, color: T.ash }}>
+          <input type="checkbox" checked={fullFaceUnderAge !== ""} onChange={(e) => setFullFaceUnderAge(e.target.checked ? "18" : "")} />
+          Full face protection required for younger players
+        </label>
+        {fullFaceUnderAge !== "" && (
+          <TextField label="Required under age" value={fullFaceUnderAge} onChange={setFullFaceUnderAge} type="number" placeholder="18" />
+        )}
+        <p className="text-[11px] mb-4" style={{ ...body, color: T.ashFaint }}>
+          Parents confirm it for each child under this age when they book (18 or lower), and your roster flags them.
         </p>
 
         <div className="mb-2 flex items-center justify-between">
@@ -4456,7 +4488,15 @@ function alreadyCheckedInMessage(result) {
 }
 
 const guardianLine = (a) =>
-  `${a.waiverSignatureId ? "Guardian has signed waiver" : "Minor"}${a.guardianPlaying === false ? " · parent not playing" : ""}${a.guardianName ? ` — ${a.guardianName}` : ""}${a.guardianPhone ? ` · ${a.guardianPhone}` : ""}`;
+  `${a.waiverSignatureId ? "Guardian has signed waiver" : "Minor"}${a.guardianPlaying === false ? " · parent not playing" : ""}${a.guardianName ? ` — ${a.guardianName}` : ""}${a.guardianPhone ? ` · ${a.guardianPhone}` : ""}${a.needsGuardianOnSite ? " · GUARDIAN MUST BE ON SITE" : ""}${a.fullFaceRequired ? " · FULL FACE REQUIRED" : ""}`;
+
+// Youth rules (2026-11-28): pills from the public booking's attendee list
+// (booleans only). GUARDIAN ON SITE = a child in the event's guardian age
+// band; FULL FACE = a child under the event's full-face age.
+function youthPillFlags(booking) {
+  const kids = Array.isArray(booking?.attendees) ? booking.attendees.filter((a) => a?.kind === "minor") : [];
+  return { guardian: kids.some((a) => a.guardianOnSite), fullFace: kids.some((a) => a.fullFace) };
+}
 
 /* ---------- Roster ---------- */
 // staffMode (Field Staff Logins, 2026-10-27): the same roster for field
@@ -4642,6 +4682,16 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
             ) : (matchingBooking?.attendeeCount || 1) > 1 && (
               <span className="text-[9px] font-semibold px-1.5 py-0.5" style={{ ...mono, color: T.ashDim, border: `1px solid ${T.line}`, borderRadius: T.rPill }}>
                 PARTY OF {matchingBooking.attendeeCount}
+              </span>
+            )}
+            {youthPillFlags(matchingBooking).guardian && (
+              <span className="text-[9px] font-semibold px-1.5 py-0.5" style={{ ...mono, color: T.alert, border: `1px solid ${T.alert}`, borderRadius: T.rPill }}>
+                GUARDIAN ON SITE
+              </span>
+            )}
+            {youthPillFlags(matchingBooking).fullFace && (
+              <span className="text-[9px] font-semibold px-1.5 py-0.5" style={{ ...mono, color: T.alert, border: `1px solid ${T.alert}`, borderRadius: T.rPill }}>
+                FULL FACE
               </span>
             )}
             {matchingBooking?.selectedChoiceLabel && (
@@ -5261,6 +5311,11 @@ function ManualCheckInModal({ event, bookings, signatures, onClose }) {
                 {b.guardianPlaying === false && Array.isArray(b.attendees) && (
                   <div className="text-[11px] mt-1" style={{ ...body, color: T.ashDim }}>
                     For {b.attendees.filter((a) => a?.kind === "minor").map((a) => a.callsign || "Child").join(", ")} · parent not playing
+                  </div>
+                )}
+                {(youthPillFlags(b).guardian || youthPillFlags(b).fullFace) && (
+                  <div className="text-[11px] font-semibold mt-1" style={{ ...mono, color: T.alert }}>
+                    {[youthPillFlags(b).guardian && "GUARDIAN ON SITE", youthPillFlags(b).fullFace && "FULL FACE"].filter(Boolean).join(" · ")}
                   </div>
                 )}
                 {feedback?.uid === b.uid && (
