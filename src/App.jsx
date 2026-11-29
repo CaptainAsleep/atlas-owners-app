@@ -4137,7 +4137,11 @@ function describeVenueTerms(t) {
   const cap = t.maxCapacity ? `up to ${t.maxCapacity} players` : "no player cap";
   return [dates, times, cap].filter(Boolean).join(" · ");
 }
-function VenueRequestScreen({ ev, onBack }) {
+function VenueRequestScreen({ ev: liveEv, onBack }) {
+  // Keep showing the request after answering it: a declined one drops out of
+  // the live lists, which would otherwise blank this screen mid-confirmation.
+  const [firstEv] = useState(liveEv);
+  const ev = liveEv || firstEv;
   const vr = ev?.venueRequest || {};
   const [note, setNote] = useState("");
   const [mode, setMode] = useState(null); // null | "counter" | "decline"
