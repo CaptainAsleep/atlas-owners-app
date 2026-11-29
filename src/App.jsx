@@ -3144,7 +3144,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
 // typed in (or copied from an Atlas field) and lives on the event itself.
 // The mode is fixed for an event's life — isMajor/fieldId/hostOwnerId are
 // immutable in the Firestore rules.
-function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, readOnly = false, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields }) {
+function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, readOnly = false, onOpenRoster, onOpenCheckIn, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields }) {
   // Step-by-step layout (2026-11 redesign). Every field still lives in this
   // one component's state, so moving between steps never loses anything.
   const EDIT_STEPS = ["Basics", "Tickets", "Details", "Review"];
@@ -3643,6 +3643,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         {readOnly && (
           <div className="p-3 mb-4 text-[12px]" style={{ ...body, color: T.ashDim, background: T.panelAlt, borderRadius: T.rCard }}>
             Run by <b style={{ color: T.ash }}>{existing?.hostName || existing?.venueRequest?.organizerName || "an organizer"}</b> on Atlas Major. You approved it to run at your field, so you can see everything here, but only the organizer can change it.
+            {existing?.checkInBy === "venue" ? " You check players in; you own the roster on the day." : existing?.checkInBy === "both" ? " You and the organizer can both check players in." : " The organizer checks players in."}
           </div>
         )}
         {/* Read-only (venue view): one disabled fieldset greys out and locks
@@ -4110,6 +4111,15 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         <button onClick={() => setStep(step + 1)} className="flex-1 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, background: T.accent, color: T.onAccent }}>
           Next: {EDIT_STEPS[step + 1]}
         </button>
+      ) : readOnly && venueChecksInEv(existing) && onOpenCheckIn ? (
+        <>
+          <button onClick={() => onOpenRoster(existing)} className="px-5 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.line}`, color: T.ash }}>
+            Roster
+          </button>
+          <button onClick={() => onOpenCheckIn(existing)} className="flex-1 flex items-center justify-center gap-2 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, background: T.accent, color: T.onAccent }}>
+            <ScanLine size={20} /> Check players in
+          </button>
+        </>
       ) : readOnly ? (
         <button onClick={onBack} className="flex-1 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.line}`, color: T.ash }}>
           Close
@@ -4129,13 +4139,18 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
 // approves (the event goes live), declines, or suggests different dates,
 // times or a player cap, with a note. Everything goes through the
 // respondVenueRequest Cloud Function, which emails the organizer.
+// The venue side may check players in at an organizer's Major (2026-11-28):
+// legitimate venue link + agreed check-in of venue or both. firestore.rules
+// (venueCanCheckIn) is the real gate.
+const venueChecksInEv = (ev) => ev?.isMajor === true && ev?.venueLinked === true && ["venue", "both"].includes(ev?.checkInBy);
+const CHECK_IN_LABEL = { organizer: "organizer checks in", venue: "you check in", both: "both check in" };
 const fmtReqDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? new Date(`${d}T00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "");
 function describeVenueTerms(t) {
   if (!t) return "";
   const dates = t.endDate ? `${fmtReqDate(t.date)} – ${fmtReqDate(t.endDate)}` : fmtReqDate(t.date);
   const times = t.startTime ? (t.endTime ? `${formatTimeStr(t.startTime)} – ${formatTimeStr(t.endTime)}` : `starts ${formatTimeStr(t.startTime)}`) : "";
   const cap = t.maxCapacity ? `up to ${t.maxCapacity} players` : "no player cap";
-  return [dates, times, cap].filter(Boolean).join(" · ");
+  return [dates, times, cap, CHECK_IN_LABEL[t.checkInBy] || CHECK_IN_LABEL.organizer].filter(Boolean).join(" · ");
 }
 function VenueRequestScreen({ ev: liveEv, onBack }) {
   // Keep showing the request after answering it: a declined one drops out of
@@ -4148,6 +4163,7 @@ function VenueRequestScreen({ ev: liveEv, onBack }) {
   const [counter, setCounter] = useState({
     date: vr.terms?.date || "", endDate: vr.terms?.endDate || "", startTime: vr.terms?.startTime || "", endTime: vr.terms?.endTime || "",
     maxCapacity: vr.terms?.maxCapacity != null ? String(vr.terms.maxCapacity) : "",
+    checkInBy: vr.terms?.checkInBy || "organizer",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -4237,6 +4253,16 @@ function VenueRequestScreen({ ev: liveEv, onBack }) {
                   <div className="flex-1 min-w-0"><TextField label="End time" type="time" value={counter.endTime} onChange={(v) => setCounter({ ...counter, endTime: v })} /></div>
                 </div>
                 <TextField label="Player cap (blank = none)" type="number" value={counter.maxCapacity} onChange={(v) => setCounter({ ...counter, maxCapacity: v })} />
+                <label className="text-[10px] font-semibold uppercase block mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Who checks players in?</label>
+                <div className="flex gap-2 mb-1">
+                  {[["organizer", "Organizer"], ["venue", "You"], ["both", "Both"]].map(([k, label]) => (
+                    <button key={k} type="button" onClick={() => setCounter({ ...counter, checkInBy: k })} className="flex-1 text-[13px] font-semibold"
+                      style={{ ...body, minHeight: 40, borderRadius: T.rTight, border: `1px solid ${counter.checkInBy === k ? T.accent : T.line}`, background: counter.checkInBy === k ? T.tint : "transparent", color: counter.checkInBy === k ? T.ash : T.ashDim }}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px]" style={{ ...body, color: T.ashFaint }}>"You" or "Both" lets you and your field staff check players in and see the roster on the day.</p>
               </div>
             )}
             <TextField label={mode === "decline" ? "Why? (sent to the organizer)" : "Note to the organizer (optional)"} rows={3} value={note} onChange={setNote} placeholder={mode === "counter" ? "e.g. We have a league that weekend. The following Saturday works." : ""} />
@@ -5601,7 +5627,7 @@ function OwnerBottomNav({ active, onNavigate, onScan }) {
 }
 
 /* ---------- Events hub (top-level tab — all events across every claimed field) ---------- */
-function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartNewEvent, onEditEvent, onOpenOverview, onOpenRoster, deleteEvent, restoreEvent, duplicateEvent, updateEvent, profile, isOrganizer }) {
+function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartNewEvent, onEditEvent, onOpenOverview, onOpenRoster, onOpenHosted, onOpenCheckIn, deleteEvent, restoreEvent, duplicateEvent, updateEvent, profile, isOrganizer }) {
   const [tab, setTab] = useState("upcoming");
   const [searchQuery, setSearchQuery] = useState("");
   const [pickerFieldId, setPickerFieldId] = useState(myFields[0]?.id || null);
@@ -5638,6 +5664,16 @@ function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartN
 
   // Contextual actions for one event, shown in a bottom sheet.
   const actionsFor = (ev) => {
+    // An organizer's Major at this owner's field: view only, plus roster and
+    // check-in when the venue checks players in (2026-11-28).
+    if (ev._hosted) {
+      const hostedList = [{ key: "view", label: "View event", icon: Calendar, run: () => onOpenHosted(ev) }];
+      if (venueChecksInEv(ev)) {
+        hostedList.push({ key: "roster", label: "Roster", icon: Users, run: () => onOpenRoster(ev) });
+        hostedList.push({ key: "checkin", label: "Check players in", icon: ScanLine, run: () => onOpenCheckIn(ev) });
+      }
+      return hostedList;
+    }
     const list = [
       { key: "edit", label: "Edit event", icon: Pencil, run: () => onEditEvent(fieldFor(ev), ev) },
       { key: "roster", label: "Roster", icon: Users, run: () => onOpenRoster(ev) },
@@ -5802,12 +5838,13 @@ function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartN
               const muted = ev.draft || ev.deleted || ev.canceled;
               return (
                 <div key={ev.id} className="relative" style={{ background: T.panel, border: `1px ${ev.draft ? "dashed" : "solid"} ${T.line}`, borderRadius: T.rCard }}>
-                  <button onClick={() => onOpenOverview(fieldFor(ev), ev)} className="w-full text-left transition-transform duration-100 active:scale-[0.99]" style={{ padding: "12px 56px 14px 12px" }}>
+                  <button onClick={() => (ev._hosted ? onOpenHosted(ev) : onOpenOverview(fieldFor(ev), ev))} className="w-full text-left transition-transform duration-100 active:scale-[0.99]" style={{ padding: "12px 56px 14px 12px" }}>
                     <span className="flex items-center gap-3">
                       <DateBlock date={ev.date} muted={muted} />
                       <span className="flex-1 min-w-0">
                         <span className="flex items-center gap-2 flex-wrap">
                           {eventStatusPill(ev, today)}
+                          {ev._hosted && <Pill label={`Run by ${ev.hostName || ev.venueRequest?.organizerName || "an organizer"}`} />}
                           <span className="text-[12px] font-semibold" style={{ ...body, color: T.ashDim }}>{displayPrice(ev.price)}</span>
                         </span>
                         <span className="block text-[16px] font-semibold mt-1.5 truncate" style={{ ...body, color: muted ? T.ashDim : T.ash }}>{ev.title || "Untitled event"}</span>
@@ -7868,16 +7905,27 @@ function StaffHomeScreen({ grants, user, onOpenRoster, onLogout }) {
     );
     return unsub;
   }, [key]);
+  // Organizers' Majors at these fields where the venue checks players in
+  // (2026-11-28).
+  const [hostedEvents, setHostedEvents] = useState([]);
+  useEffect(() => {
+    if (!key) { setHostedEvents([]); return undefined; }
+    return onSnapshot(
+      query(collection(db, "events"), where("venueFieldId", "in", key.split(","))),
+      (snap) => setHostedEvents(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(venueChecksInEv)),
+      (err) => console.error("StaffHomeScreen hosted events error:", err)
+    );
+  }, [key]);
 
   // Today only (Michael, 2026-10-27). Organizer-hosted events at the field
-  // belong to the organizer, not the field's staff.
-  const todays = events
-    .filter((e) => !e.draft && !e.deleted && !e.canceled && !e.hostOwnerId && e.date && e.date <= today && today <= (e.endDate || e.date))
+  // belong to the organizer, unless the venue was agreed to check players in.
+  const todays = [...events.filter((e) => !e.hostOwnerId), ...hostedEvents]
+    .filter((e) => !e.draft && !e.deleted && !e.canceled && e.date && e.date <= today && today <= (e.endDate || e.date))
     .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
   const byField = fieldIds.map((fid) => ({
     fieldId: fid,
     fieldName: grants.find((g) => g.fieldId === fid)?.fieldName || "Your field",
-    events: todays.filter((e) => e.fieldId === fid),
+    events: todays.filter((e) => e.fieldId === fid || e.venueFieldId === fid),
   }));
 
   return (
@@ -8342,6 +8390,8 @@ export default function App() {
         payoutsEnabled={!!profile.payoutsEnabled}
         existing={editingEvent}
         readOnly={editReadOnly}
+        onOpenRoster={openRoster}
+        onOpenCheckIn={openCheckInFor}
         onBack={closeOverlay}
         createEvent={createEvent}
         createMajorEvent={createMajorEvent}
@@ -8361,6 +8411,9 @@ export default function App() {
         banPlayer={banPlayer}
         unbanPlayer={unbanPlayer}
         profile={profile}
+        // An organizer's Major at this owner's field: the staff view (no
+        // money, bans or exports) — it's the organizer's event.
+        staffMode={rosterEvent.isMajor === true && rosterEvent.hostOwnerId !== user?.uid}
       />
     );
   } else if (overlay === "checkIn" && rosterEvent) {
@@ -8371,10 +8424,14 @@ export default function App() {
       content = (
         <EventsHubScreen
           myFields={myFields}
-          events={allMyEvents}
+          // Organizers' Majors at this owner's fields are listed too, marked
+          // _hosted: read-only, with roster/check-in when the venue checks in.
+          events={[...(allMyEvents || []), ...hostedEvents.map((e) => ({ ...e, _hosted: true }))]}
           eventsLoading={allMyEventsLoading}
           isFieldOwner={isFieldOwner}
           isOrganizer={isOrganizer}
+          onOpenHosted={openHostedEvent}
+          onOpenCheckIn={openCheckInFor}
           onNewEvent={(field) => (field ? openEventEdit(field, null) : startNewEvent())}
           onStartNewEvent={startNewEvent}
           onClaimField={openClaim}
