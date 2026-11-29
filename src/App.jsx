@@ -8,7 +8,7 @@ import {
 import QRCode from "qrcode";
 import { useOwnerAuth } from "./hooks/useOwnerAuth";
 import { CURRENT_TERMS_VERSION, TERMS_OF_USE, PRIVACY_POLICY, EULA, ORGANIZER_TERMS_VERSION, ORGANIZER_TERMS_OF_USE, ORGANIZER_PRIVACY_POLICY, ORGANIZER_EULA, STAFF_AGREEMENT_VERSION, staffAgreementText } from "./legalText";
-import { useMyStaffGrants, useFieldStaff, inviteStaff, resendStaffInvite, removeStaff, cancelStaffInvite, acceptStaffAgreement, runAcceptStaffInvites, staffErrorMessage, STAFF_CAP } from "./hooks/useStaff";
+import { useMyStaffGrants, useFieldStaff, acceptStaffAgreement, runAcceptStaffInvites, staffErrorMessage, STAFF_CAP, VISIBLE_STAFF_JOBS, STAFF_JOB_LABELS, DECLINE_NOTE_MAX, cleanPerms, useCrew, inviteCrew, resendCrewInvite, removeCrewMember, cancelCrewInvite, setCrewSettings, useEventAssignments, useAssignmentsForEvents, assignmentOn, saveAssignment, setStaffNotNeeded, useMyAssignments, useEventsByIds, declineAssignment, undoDecline, staffDayOpenClient, staffDayStartedClient, loadPackCheck, savePackCheck, staffAttentionItems } from "./hooks/useStaff";
 import { useAllFields, useMyFields, useMyPendingClaims, useFieldActions, useBannedPlayers, useBanActions, useFieldShippingAddress, useShippingAddressActions } from "./hooks/useOwnerFields";
 import { useOwnerEvents, useOwnerEventActions, useAfterActionCandidate, useVenueHosting } from "./hooks/useOwnerEvents";
 import { useEventWaivers, useRecentActivity, usePublicCallsigns } from "./hooks/useEventWaivers";
@@ -659,7 +659,7 @@ function CapacityBar({ booked, cap, segments }) {
 }
 
 /* ---------- Home (Ops Board) ---------- */
-function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pendingLoading, events, eventsLoading, activity, activityLoading, onOpenField, onOpenClaim, onOpenEventsList, onCreateEvent, onOpenEvent, onOpenPayouts, onOpenBilling, onOpenYearInReview, onLogout, isFieldOwner, isOrganizer, onOpenRoster, onOpenCheckIn, onOpenAnalytics, venueRequests = [], hostedEvents = [], onOpenVenueRequest, onOpenHostedEvent }) {
+function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pendingLoading, events, eventsLoading, activity, activityLoading, onOpenField, onOpenClaim, onOpenEventsList, onCreateEvent, onOpenEvent, onOpenPayouts, onOpenBilling, onOpenYearInReview, onLogout, isFieldOwner, isOrganizer, onOpenRoster, onOpenCheckIn, onOpenAnalytics, venueRequests = [], hostedEvents = [], onOpenVenueRequest, onOpenHostedEvent , onOpenEventStaff }) {
   const showFieldsSection = isFieldOwner || !isOrganizer;
   const today = localDateStr();
   const upcoming = events
@@ -709,6 +709,12 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
   }
   if (!pendingLoading) {
     pendingFields.forEach((f) => attention.push({ key: `pending-${f.id}`, tone: "faint", icon: Shield, title: `${f.name}: pending review`, sub: "Awaiting manual review. There's no website on file to verify against.", onClick: null }));
+  }
+  // Staff controls (2026-11-29): staffing for events on sale.
+  if (onOpenEventStaff) {
+    staffAttentionItems(events, onOpenEventStaff, today).forEach((i) => attention.push({
+      key: i.key, tone: i.kind === "declined" ? "alert" : i.kind === "none" ? "accent" : "faint", icon: Users, title: i.title, sub: i.sub, onClick: i.onClick,
+    }));
   }
   drafts.slice(0, 3).forEach((ev) => attention.push({ key: `draft-${ev.id}`, tone: "faint", icon: Pencil, title: `Draft: ${ev.title || "Untitled event"}`, sub: "Finish it and publish when you're ready", onClick: () => onOpenEvent(ev) }));
 
@@ -1305,7 +1311,7 @@ const PRESET_AMENITIES = ["Pro Shop", "Chrono Station", "HPA Refills", "Rentals 
 // The real landing page when an owner taps into one of their fields —
 // a summary with real numbers, not straight into the edit form. Editing
 // lives one tap away via the pencil icon in the header.
-function FieldOverviewScreen({ field, events, eventsLoading, onBack, onEdit, onOpenEvent, onCreateEvent }) {
+function FieldOverviewScreen({ field, events, eventsLoading, onBack, onEdit, onOpenEvent, onCreateEvent, onOpenCrew }) {
   const [showDtbQr, setShowDtbQr] = useState(false);
   const [dtbQrUrl, setDtbQrUrl] = useState(null);
   const [shareState, setShareState] = useState(null);
@@ -1397,6 +1403,16 @@ function FieldOverviewScreen({ field, events, eventsLoading, onBack, onEdit, onO
             <Pencil size={14} color={T.ash} />
             <span className="text-[13px] font-semibold" style={{ ...body, color: T.ash }}>Edit Field Profile</span>
           </button>
+          {onOpenCrew && (
+            <button
+              onClick={onOpenCrew}
+              className="flex-1 py-2.5 flex items-center justify-center gap-2 transition-transform duration-100 active:scale-[0.98]"
+              style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}
+            >
+              <Users size={14} color={T.ash} />
+              <span className="text-[13px] font-semibold" style={{ ...body, color: T.ash }}>Crew</span>
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-2 mb-5">
@@ -2834,7 +2850,7 @@ function SelectionTally({ event, bookings }) {
   );
 }
 
-function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, allMyEvents }) {
+function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, allMyEvents, onOpenStaff }) {
   // Local date, not UTC: in Michigan the UTC date rolls over at 7-8 PM, which
   // used to flip an event to "past" on the evening of its own day.
   const today = localDateStr();
@@ -2942,6 +2958,14 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
             <StatTile label="Interested" value={ev.interestCount || 0} />
           )}
         </div>
+        {onOpenStaff && !ev.deleted && !ev.canceled && (
+          <button onClick={() => onOpenStaff(ev)} className="w-full mt-2 p-3 flex items-center justify-between text-left transition-transform duration-100 active:scale-[0.99]" style={{ background: T.panel, borderRadius: T.rCard, border: `1px solid ${T.line}` }}>
+            <span className="flex items-center gap-2 text-[13px] font-semibold" style={{ ...body, color: T.ash }}><Users size={15} color={T.ashDim} /> Crew</span>
+            <span className="text-[12px]" style={{ ...body, color: (ev.staffSummary?.declined || []).length > 0 ? T.alert : T.ashDim }}>
+              {(ev.staffSummary?.assigned || 0) > 0 ? `${ev.staffSummary.assigned} working${(ev.staffSummary?.declined || []).length > 0 ? ` · ${ev.staffSummary.declined.length} can't make it` : ""}` : ev.staffNotNeeded ? "Running it yourself" : "Add your crew"}
+            </span>
+          </button>
+        )}
         <p className="text-[11px] mt-2 px-1" style={{ ...body, color: T.ashFaint }}>
           Collected is your share of payments Stripe has confirmed. Unpaid holds aren't counted.
         </p>
@@ -3144,7 +3168,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
 // typed in (or copied from an Atlas field) and lives on the event itself.
 // The mode is fixed for an event's life — isMajor/fieldId/hostOwnerId are
 // immutable in the Firestore rules.
-function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, readOnly = false, onOpenRoster, onOpenCheckIn, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields }) {
+function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, readOnly = false, onOpenRoster, onOpenCheckIn, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields , onPublished, onOpenStaff }) {
   // Step-by-step layout (2026-11 redesign). Every field still lives in this
   // one component's state, so moving between steps never loses anything.
   const EDIT_STEPS = ["Basics", "Tickets", "Details", "Review"];
@@ -3590,7 +3614,9 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
       } else {
         await createEvent(field.id, field.name, data, eventId);
       }
-      onBack();
+      // Staff controls (2026-11-29): offer "Add your crew" right after publishing.
+      if (!draft && (!existing || existing.draft) && onPublished) onPublished({ id: eventId, ...data });
+      else onBack();
     } catch (err) {
       setError("Couldn't save — try again.");
     } finally {
@@ -4116,6 +4142,11 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
           <button onClick={() => onOpenRoster(existing)} className="px-5 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.line}`, color: T.ash }}>
             Roster
           </button>
+          {onOpenStaff && (
+            <button onClick={() => onOpenStaff(existing)} className="px-4 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.line}`, color: T.ash }}>
+              Crew
+            </button>
+          )}
           <button onClick={() => onOpenCheckIn(existing)} className="flex-1 flex items-center justify-center gap-2 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, background: T.accent, color: T.onAccent }}>
             <ScanLine size={20} /> Check players in
           </button>
@@ -4806,11 +4837,13 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
   // Who did each check-in: the owner sees staff names; staff see only "you".
   const { staff: fieldStaff } = useFieldStaff(!staffMode && !event.hostOwnerId ? event.fieldId : null);
   const viewerUid = auth.currentUser?.uid || null;
+  // Staff controls (2026-11-29): an organizer's own crew, for their Majors.
+  const { staff: organizerCrew } = useCrew(!staffMode && event.hostOwnerId && event.hostOwnerId === viewerUid ? { kind: "organizer", id: event.hostOwnerId } : null);
   const checkedInByLabel = (byUid) => {
     if (!byUid) return null;
     if (byUid === viewerUid) return "you";
     if (staffMode) return null;
-    return fieldStaff.find((s) => s.uid === byUid)?.name || "former staff";
+    return fieldStaff.find((s) => s.uid === byUid)?.name || organizerCrew.find((s) => s.uid === byUid)?.name || "former staff";
   };
   const { bookings, bookingsLoading } = useEventBookings(event.id);
   const attendeeDetails = useAttendeeDetails(event.id, bookings);
@@ -7629,203 +7662,683 @@ function ClaimWelcomeScreen({ fieldName, onContinue }) {
 // agreement → today's events → roster (staffMode) → check-in. Server rules
 // do the real enforcement; see firestore.rules and functions/staff.js.
 
-function StaffManageScreen({ myFields, onBack }) {
-  const [fieldId, setFieldId] = useState(myFields[0]?.id || null);
-  const field = myFields.find((f) => f.id === fieldId) || myFields[0] || null;
-  const { staff, invites, staffLoading } = useFieldStaff(field?.id || null);
+// ===========================================================================
+// Staff controls (2026-11-29)
+// ===========================================================================
+// Crew list (people, Permanent, default jobs, crew schedule), the event's
+// Staff tab, the after-publish prompt, the staff home (today + upcoming with
+// Can't Make It) and the Pack List check. Server rules + triggers do the
+// enforcing (atlas-players-app). Keep this block identical in the owners app
+// and the Major app. Project doc claude/atlas-major-staff-scope.md.
+
+function staffShortDate(d, endD) {
+  if (!d) return "";
+  const f = (x) => new Date(x + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return endD && endD !== d ? `${f(d)} – ${f(endD)}` : f(d);
+}
+
+function JobChips({ perms, onToggle, disabled }) {
+  const p = cleanPerms(perms, false);
+  return (
+    <div className="flex gap-1 flex-wrap">
+      {VISIBLE_STAFF_JOBS.map((j) => {
+        const on = p[j];
+        return (
+          <button
+            key={j}
+            type="button"
+            disabled={disabled || !onToggle}
+            onClick={() => onToggle && onToggle({ ...p, [j]: !on })}
+            className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition-transform duration-100 active:scale-95"
+            style={{ ...body, borderRadius: 999, border: `1px solid ${on ? T.accent : T.line}`, background: on ? T.tint : "transparent", color: on ? T.accent : T.ashFaint, opacity: disabled ? 0.6 : 1 }}
+          >
+            {on ? <Check size={11} /> : null}
+            {STAFF_JOB_LABELS[j]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function OnOffSwitch({ on, onChange, disabled, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className="relative flex-shrink-0 transition-transform duration-100 active:scale-95"
+      style={{ width: 44, height: 26, borderRadius: 999, background: on ? T.good : T.panelAlt, border: `1px solid ${on ? T.good : T.line}`, opacity: disabled ? 0.6 : 1 }}
+    >
+      <span style={{ position: "absolute", top: 2, left: on ? 20 : 2, width: 20, height: 20, borderRadius: 999, background: on ? T.onGood : T.ashFaint, transition: "left 120ms" }} />
+    </button>
+  );
+}
+
+function StaffHeader({ title, sub, onBack }) {
+  return (
+    <div className="px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
+      <button onClick={onBack} className="w-9 h-9 -ml-2 flex items-center justify-center transition-transform duration-100 active:scale-90">
+        <ChevronLeft size={20} color={T.ash} />
+      </button>
+      <div className="flex-1 text-center mr-9 min-w-0">
+        <h1 className="text-[18px] font-semibold truncate" style={{ ...display, color: T.ash }}>{title}</h1>
+        {sub && <div className="text-[11px] truncate" style={{ ...body, color: T.ashFaint }}>{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+const staffCard = () => ({ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd });
+
+// Upcoming, live events that belong to a crew (field crew → that field's own
+// events; organizer crew → that organizer's Majors).
+function crewUpcomingEvents(events, scope) {
+  const today = localDateStr();
+  return (events || [])
+    .filter((e) => !e.deleted && !e.canceled && e.date && (e.endDate || e.date) >= today)
+    .filter((e) => (scope.kind === "organizer" ? e.hostOwnerId === scope.id : e.fieldId === scope.id && !e.hostOwnerId))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "").localeCompare(b.startTime || ""));
+}
+
+// Crew list + crew schedule. scopes: [{ kind, id, name }].
+function CrewScreen({ scopes, events, onBack, onOpenEventStaff }) {
+  const [idx, setIdx] = useState(0);
+  const scope = scopes[idx] || scopes[0] || null;
+  const [tab, setTab] = useState("crew");
+  const { staff, invites, crewLoading } = useCrew(scope);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
+  const [rowBusy, setRowBusy] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [rowBusy, setRowBusy] = useState(null);
-  const [confirmRemove, setConfirmRemove] = useState(null); // { kind: "staff" | "invite", id, name }
+  const [confirmRemove, setConfirmRemove] = useState(null);
   const count = staff.length + invites.length;
   const atCap = count >= STAFF_CAP;
 
-  const switchField = (id) => { setFieldId(id); setError(""); setNotice(""); };
-
+  const run = async (key, fn, ok) => {
+    setRowBusy(key); setError(""); setNotice("");
+    try { const r = await fn(); if (ok) setNotice(typeof ok === "function" ? ok(r) : ok); }
+    catch (err) { console.error("crew action failed:", err); setError(staffErrorMessage(err)); }
+    finally { setRowBusy(null); }
+  };
   const handleAdd = async () => {
-    if (!field) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
+    setBusy(true); setError(""); setNotice("");
     try {
-      const res = await inviteStaff(field.id, name, email);
+      const res = await inviteCrew(scope, name, email);
       setNotice(res?.emailSent ? `Invite sent to ${email.trim()}.` : "Invite saved, but the email didn't send. Tap Resend below.");
-      setName("");
-      setEmail("");
-    } catch (err) {
-      console.error("inviteStaff failed:", err);
-      setError(staffErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+      setName(""); setEmail("");
+    } catch (err) { console.error("inviteCrew failed:", err); setError(staffErrorMessage(err)); }
+    finally { setBusy(false); }
   };
 
-  const handleResend = async (inv) => {
-    setRowBusy(inv.id);
-    setError("");
-    setNotice("");
-    try {
-      const res = await resendStaffInvite(field.id, inv.id);
-      setNotice(res?.throttled ? "An invite went out to them under a minute ago. Give it a moment." : res?.emailSent ? `Invite re-sent to ${inv.emailLower}.` : "The email didn't send. Try again in a moment.");
-    } catch (err) {
-      console.error("resendStaffInvite failed:", err);
-      setError(staffErrorMessage(err));
-    } finally {
-      setRowBusy(null);
-    }
-  };
-
-  const handleConfirmRemove = async () => {
-    if (!confirmRemove || !field) return;
-    setRowBusy(confirmRemove.id);
-    setError("");
-    try {
-      if (confirmRemove.kind === "staff") await removeStaff(field.id, confirmRemove.id);
-      else await cancelStaffInvite(field.id, confirmRemove.id);
-      setNotice(confirmRemove.kind === "staff" ? `${confirmRemove.name} no longer has staff access.` : "Invite canceled.");
-      setConfirmRemove(null);
-    } catch (err) {
-      console.error("remove staff failed:", err);
-      setError("Couldn't remove that — try again.");
-    } finally {
-      setRowBusy(null);
-    }
-  };
-
+  if (!scope) return null;
   return (
     <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
-      <div className="px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
-        <button onClick={onBack} className="w-9 h-9 -ml-2 flex items-center justify-center transition-transform duration-100 active:scale-90">
-          <ChevronLeft size={20} color={T.ash} />
-        </button>
-        <h1 className="flex-1 text-center text-[18px] font-semibold mr-9" style={{ ...display, color: T.ash }}>Staff</h1>
-      </div>
-
+      <StaffHeader title="Crew" sub={scope.name} onBack={onBack} />
       <div className="px-6 pt-4">
-        <p className="text-[12px] mb-4" style={{ ...body, color: T.ashDim, lineHeight: 1.5 }}>
-          Staff get their own login in this app. They can check players in at today's event: scan, search by name, or enter a code. They can't see money, edit anything, issue vouchers or ban players. Every check-in shows who did it.
-        </p>
-
-        {myFields.length > 1 && (
-          <div className="flex gap-1 mb-4 overflow-x-auto">
-            {myFields.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => switchField(f.id)}
-                className="px-3 py-1.5 text-[12px] font-semibold flex-shrink-0 transition-transform duration-100 active:scale-95"
-                style={{ ...body, color: field?.id === f.id ? T.onAsh : T.ashDim, background: field?.id === f.id ? T.ash : T.panelAlt, borderRadius: 999 }}
-              >
-                {f.name}
-              </button>
+        {scopes.length > 1 && (
+          <div className="flex gap-1 mb-3 overflow-x-auto">
+            {scopes.map((s, i) => (
+              <button key={s.id} onClick={() => { setIdx(i); setError(""); setNotice(""); }} className="px-3 py-1.5 text-[12px] font-semibold flex-shrink-0" style={{ ...body, color: i === idx ? T.onAsh : T.ashDim, background: i === idx ? T.ash : T.panelAlt, borderRadius: 999 }}>{s.name}</button>
             ))}
           </div>
         )}
-
-        <div className="flex items-center justify-between mb-1">
-          <Eyebrow>{field?.name || "Your field"}</Eyebrow>
-          <span className="text-[11px] font-semibold" style={{ ...mono, color: atCap ? T.alert : T.ashFaint }}>{count} of {STAFF_CAP}</span>
+        <div className="flex gap-1 mb-4 p-1" style={{ background: T.panelAlt, borderRadius: 999 }}>
+          {[["crew", "Crew"], ["schedule", "Schedule"]].map(([k, l]) => (
+            <button key={k} onClick={() => setTab(k)} className="flex-1 py-1.5 text-[12px] font-semibold" style={{ ...body, borderRadius: 999, background: tab === k ? T.panel : "transparent", color: tab === k ? T.ash : T.ashDim }}>{l}</button>
+          ))}
         </div>
-
         {error && <p className="text-[12px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
         {notice && <p className="text-[12px] mb-3" style={{ ...body, color: T.good }}>{notice}</p>}
 
-        {staffLoading ? (
-          <div className="text-[13px] py-4 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+        {tab === "schedule" ? (
+          <CrewSchedule scope={scope} staff={staff} events={crewUpcomingEvents(events, scope).slice(0, 10)} onOpenEventStaff={onOpenEventStaff} />
         ) : (
           <>
-            {staff.length === 0 && invites.length === 0 && (
-              <p className="text-[12px] mb-4" style={{ ...body, color: T.ashFaint }}>No staff yet.</p>
-            )}
-            {staff.map((s) => (
-              <div key={s.id} className="mb-2 p-3 flex items-center justify-between" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{s.name}</div>
-                  <div className="text-[11px] truncate" style={{ ...body, color: T.ashFaint }}>{s.email}</div>
-                  <div className="text-[11px] flex items-center gap-1" style={{ ...body, color: s.agreementVersion ? T.good : T.ashFaint }}>
-                    {s.agreementVersion ? <><Check size={11} /> Active</> : "Hasn't accepted the staff agreement yet"}
+            <p className="text-[12px] mb-4" style={{ ...body, color: T.ashDim, lineHeight: 1.5 }}>
+              Your crew signs in with their own login. Being on the crew doesn't give them access by itself: put them on the events they're working, or turn on <b>Permanent</b> for regulars so they're added to every new event. They only get access on the event's day, and only to the jobs you give them.
+            </p>
+            <div className="flex items-center justify-between mb-1">
+              <Eyebrow>{scope.name}</Eyebrow>
+              <span className="text-[11px] font-semibold" style={{ ...mono, color: atCap ? T.alert : T.ashFaint }}>{count} of {STAFF_CAP}</span>
+            </div>
+            {crewLoading ? (
+              <div className="text-[13px] py-4 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+            ) : (
+              <>
+                {staff.length === 0 && invites.length === 0 && <p className="text-[12px] mb-4" style={{ ...body, color: T.ashFaint }}>No crew yet.</p>}
+                {staff.map((s) => (
+                  <div key={s.id} className="mb-2 p-3" style={staffCard()}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{s.name}</div>
+                        <div className="text-[11px] truncate" style={{ ...body, color: T.ashFaint }}>{s.email}</div>
+                        <div className="text-[11px] flex items-center gap-1" style={{ ...body, color: s.agreementVersion ? T.good : T.ashFaint }}>
+                          {s.agreementVersion ? <><Check size={11} /> Set up</> : "Hasn't accepted the staff agreement yet"}
+                        </div>
+                      </div>
+                      <button onClick={() => setConfirmRemove({ kind: "staff", id: s.id, name: s.name })} disabled={rowBusy === s.id} className="px-2.5 py-1.5 text-[11px] font-semibold flex-shrink-0" style={{ ...body, border: `1px solid ${T.alert}`, color: T.alert, borderRadius: T.rPill }}>Remove</button>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-semibold" style={{ ...body, color: T.ash }}>Permanent</div>
+                        <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>{s.permanent ? "Added to every new event" : "Put on events one at a time"}</div>
+                      </div>
+                      <OnOffSwitch label={`Permanent: ${s.name}`} on={s.permanent === true} disabled={rowBusy === s.id} onChange={(v) => run(s.id, () => setCrewSettings(scope, s.id, { permanent: v }), v ? `${s.name} is permanent. They're being added to your upcoming events.` : `${s.name} won't be added to new events automatically.`)} />
+                    </div>
+                    <div className="mt-2">
+                      <div className="text-[11px] mb-1" style={{ ...body, color: T.ashFaint }}>Usual jobs (you can change them for any one event)</div>
+                      <JobChips perms={cleanPerms(s.defaultPermissions, true)} disabled={rowBusy === s.id} onToggle={(p) => run(s.id, () => setCrewSettings(scope, s.id, { defaultPermissions: p }))} />
+                    </div>
                   </div>
-                </div>
-                <button
-                  onClick={() => setConfirmRemove({ kind: "staff", id: s.id, name: s.name })}
-                  disabled={rowBusy === s.id}
-                  className="px-2.5 py-1.5 text-[11px] font-semibold flex-shrink-0 transition-transform duration-100 active:scale-95"
-                  style={{ ...body, border: `1px solid ${T.alert}`, color: T.alert, borderRadius: T.rPill }}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-            {invites.length > 0 && <div className="mt-4"><Eyebrow>Pending invites</Eyebrow></div>}
-            {invites.map((inv) => (
-              <div key={inv.id} className="mb-2 p-3 flex items-center justify-between" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{inv.name}</div>
-                  <div className="text-[11px] truncate" style={{ ...body, color: T.ashFaint }}>{inv.emailLower}</div>
-                  <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>Invited — waiting for them to sign in</div>
-                </div>
-                <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                  <button
-                    onClick={() => handleResend(inv)}
-                    disabled={rowBusy === inv.id}
-                    className="px-2.5 py-1.5 text-[11px] font-semibold transition-transform duration-100 active:scale-95"
-                    style={{ ...body, border: `1px solid ${T.accent}`, color: T.accent, borderRadius: T.rPill, opacity: rowBusy === inv.id ? 0.6 : 1 }}
-                  >
-                    Resend
-                  </button>
-                  <button
-                    onClick={() => setConfirmRemove({ kind: "invite", id: inv.id, name: inv.name })}
-                    disabled={rowBusy === inv.id}
-                    className="px-2.5 py-1.5 text-[11px] font-semibold transition-transform duration-100 active:scale-95"
-                    style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ))}
+                ))}
+                {invites.length > 0 && <div className="mt-4"><Eyebrow>Pending invites</Eyebrow></div>}
+                {invites.map((inv) => (
+                  <div key={inv.id} className="mb-2 p-3 flex items-center justify-between" style={staffCard()}>
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{inv.name}</div>
+                      <div className="text-[11px] truncate" style={{ ...body, color: T.ashFaint }}>{inv.emailLower}</div>
+                      <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>Invited — waiting for them to sign in</div>
+                    </div>
+                    <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                      <button onClick={() => run(inv.id, () => resendCrewInvite(scope, inv.id), (r) => (r?.throttled ? "An invite went out under a minute ago." : r?.emailSent ? `Invite re-sent to ${inv.emailLower}.` : "The email didn't send. Try again in a moment."))} disabled={rowBusy === inv.id} className="px-2.5 py-1.5 text-[11px] font-semibold" style={{ ...body, border: `1px solid ${T.accent}`, color: T.accent, borderRadius: T.rPill }}>Resend</button>
+                      <button onClick={() => setConfirmRemove({ kind: "invite", id: inv.id, name: inv.name })} disabled={rowBusy === inv.id} className="px-2.5 py-1.5 text-[11px] font-semibold" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>Cancel</button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+            <div className="mt-5">
+              <Eyebrow>Add to crew</Eyebrow>
+              {atCap ? (
+                <p className="text-[12px] mb-4" style={{ ...body, color: T.ashDim }}>{STAFF_CAP} of {STAFF_CAP} on your crew. Remove someone to add another.</p>
+              ) : (
+                <>
+                  <TextField label="Name" value={name} onChange={setName} placeholder="Jake Smith" />
+                  <TextField label="Email" type="email" value={email} onChange={setEmail} placeholder="jake@example.com" />
+                  <p className="text-[11px] mb-3" style={{ ...body, color: T.ashFaint }}>We'll email them a link to this app. They sign in with this exact address, confirm it, and accept a short staff agreement.</p>
+                  <PrimaryButton onClick={handleAdd} disabled={busy || !name.trim() || !email.trim()}>{busy ? "Sending…" : "Send Invite"}</PrimaryButton>
+                </>
+              )}
+            </div>
           </>
         )}
-
-        <div className="mt-5">
-          <Eyebrow>Add staff</Eyebrow>
-          {atCap ? (
-            <p className="text-[12px] mb-4" style={{ ...body, color: T.ashDim }}>{STAFF_CAP} of {STAFF_CAP} staff. Remove someone to add another.</p>
-          ) : (
-            <>
-              <TextField label="Name" value={name} onChange={setName} placeholder="Jake Smith" />
-              <TextField label="Email" type="email" value={email} onChange={setEmail} placeholder="jake@example.com" />
-              <p className="text-[11px] mb-3" style={{ ...body, color: T.ashFaint }}>
-                We'll email them a link to this app. They sign in with this exact address, confirm it, and accept a short staff agreement.
-              </p>
-              <PrimaryButton onClick={handleAdd} disabled={busy || !name.trim() || !email.trim() || !field}>{busy ? "Sending…" : "Send Invite"}</PrimaryButton>
-            </>
-          )}
-        </div>
       </div>
 
       {confirmRemove && (
         <div className="fixed inset-0 flex items-center justify-center px-6" style={{ background: "rgba(0,0,0,0.5)", zIndex: 2000 }} onClick={() => rowBusy === null && setConfirmRemove(null)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full p-5" style={{ background: T.panel, borderRadius: 8, maxWidth: 340 }}>
-            <div className="text-[15px] font-semibold mb-1" style={{ ...display, color: T.ash }}>
-              {confirmRemove.kind === "staff" ? `Remove ${confirmRemove.name}?` : `Cancel ${confirmRemove.name}'s invite?`}
-            </div>
-            <p className="text-[13px] mb-4" style={{ ...body, color: T.ashDim }}>
-              {confirmRemove.kind === "staff" ? "Their staff access ends right away. Check-ins they already did stay on the roster." : "The link in their email won't give them access anymore."}
-            </p>
+            <div className="text-[15px] font-semibold mb-1" style={{ ...display, color: T.ash }}>{confirmRemove.kind === "staff" ? `Remove ${confirmRemove.name}?` : `Cancel ${confirmRemove.name}'s invite?`}</div>
+            <p className="text-[13px] mb-4" style={{ ...body, color: T.ashDim }}>{confirmRemove.kind === "staff" ? "They're taken off every event and lose access right away. Check-ins they already did stay on the roster." : "The link in their email won't give them access anymore."}</p>
             <div className="flex gap-2">
-              <button onClick={() => setConfirmRemove(null)} disabled={rowBusy !== null} className="flex-1 py-2.5 text-[13px] font-medium transition-transform duration-100 active:scale-95" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>
-                Never mind
-              </button>
-              <button onClick={handleConfirmRemove} disabled={rowBusy !== null} className="flex-1 py-2.5 text-[13px] font-semibold transition-transform duration-100 active:scale-95" style={{ ...display, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: rowBusy !== null ? 0.6 : 1 }}>
+              <button onClick={() => setConfirmRemove(null)} disabled={rowBusy !== null} className="flex-1 py-2.5 text-[13px] font-medium" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>Never mind</button>
+              <button
+                onClick={async () => {
+                  const c = confirmRemove;
+                  await run(c.id, () => (c.kind === "staff" ? removeCrewMember(scope, c.id) : cancelCrewInvite(scope, c.id)), c.kind === "staff" ? `${c.name} is off the crew.` : "Invite canceled.");
+                  setConfirmRemove(null);
+                }}
+                disabled={rowBusy !== null}
+                className="flex-1 py-2.5 text-[13px] font-semibold"
+                style={{ ...display, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: rowBusy !== null ? 0.6 : 1 }}
+              >
                 {rowBusy !== null ? "Removing…" : confirmRemove.kind === "staff" ? "Remove" : "Cancel Invite"}
               </button>
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// People down the side, upcoming events across the top. Tap a square to put
+// someone on (their usual jobs) or take them off. ✓ on · — off · ✕ can't make it.
+function CrewSchedule({ scope, staff, events, onOpenEventStaff }) {
+  const ids = events.map((e) => e.id);
+  const byEvent = useAssignmentsForEvents(ids);
+  const [busyKey, setBusyKey] = useState(null);
+  const [error, setError] = useState("");
+  if (staff.length === 0) return <p className="text-[12px]" style={{ ...body, color: T.ashFaint }}>Add people to your crew first.</p>;
+  if (events.length === 0) return <p className="text-[12px]" style={{ ...body, color: T.ashFaint }}>No upcoming events yet.</p>;
+  const toggle = async (ev, member) => {
+    const a = byEvent[ev.id]?.[member.id];
+    const key = `${ev.id}:${member.id}`;
+    setBusyKey(key); setError("");
+    try {
+      if (assignmentOn(a)) await saveAssignment(ev.id, member, scope, { permissions: a.permissions, removed: true }, a);
+      else await saveAssignment(ev.id, member, scope, { permissions: a && !a.removed ? a.permissions : cleanPerms(member.defaultPermissions, true) }, a);
+    } catch (err) { console.error("schedule toggle failed:", err); setError("Couldn't change that. Try again."); }
+    finally { setBusyKey(null); }
+  };
+  return (
+    <div>
+      <p className="text-[12px] mb-3" style={{ ...body, color: T.ashDim, lineHeight: 1.5 }}>Tap a square to put someone on an event or take them off. New picks get their usual jobs; change jobs for one event from its Staff page (tap the event name).</p>
+      {error && <p className="text-[12px] mb-2" style={{ ...body, color: T.alert }}>{error}</p>}
+      <div className="overflow-x-auto" style={{ ...staffCard(), padding: 8 }}>
+        <table style={{ borderCollapse: "separate", borderSpacing: 4 }}>
+          <thead>
+            <tr>
+              <th style={{ position: "sticky", left: 0, background: T.panel }} />
+              {events.map((ev) => (
+                <th key={ev.id} style={{ minWidth: 64, verticalAlign: "bottom" }}>
+                  <button onClick={() => onOpenEventStaff && onOpenEventStaff(ev)} className="text-left" style={{ ...body }}>
+                    <div className="text-[10px] font-semibold uppercase" style={{ ...mono, color: T.ashFaint }}>{staffShortDate(ev.date)}</div>
+                    <div className="text-[11px] font-semibold" style={{ color: T.ash, maxWidth: 80, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ev.title}</div>
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {staff.map((m) => (
+              <tr key={m.id}>
+                <td className="pr-2" style={{ position: "sticky", left: 0, background: T.panel }}>
+                  <div className="text-[12px] font-medium whitespace-nowrap" style={{ ...body, color: T.ash }}>{m.name}</div>
+                  {m.permanent && <div className="text-[9px] font-semibold uppercase" style={{ ...mono, color: T.accent }}>Permanent</div>}
+                </td>
+                {events.map((ev) => {
+                  const a = byEvent[ev.id]?.[m.id];
+                  const on = assignmentOn(a);
+                  const declined = !!a?.declined && a.removed !== true;
+                  const key = `${ev.id}:${m.id}`;
+                  return (
+                    <td key={ev.id} style={{ textAlign: "center" }}>
+                      <button
+                        onClick={() => toggle(ev, m)}
+                        disabled={busyKey === key || !byEvent[ev.id]}
+                        aria-label={`${m.name} on ${ev.title}: ${on ? "on" : declined ? "can't make it" : "off"}`}
+                        className="flex items-center justify-center transition-transform duration-100 active:scale-90"
+                        style={{ width: 40, height: 34, borderRadius: 8, background: on ? T.tintGood : declined ? T.tintAlert : T.panelAlt, border: `1px solid ${on ? T.good : declined ? T.alert : T.line}`, opacity: busyKey === key ? 0.5 : 1 }}
+                      >
+                        {on ? <Check size={16} color={T.good} /> : declined ? <X size={16} color={T.alert} /> : <span style={{ color: T.ashFaint }}>—</span>}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// The event's Staff page: the whole crew with an on/off switch each, jobs for
+// this event, Can't-make-it notes. canDismiss: the event's own owner (shows
+// "I'm running check-in myself"); a venue owner on a hosted Major can't.
+function EventStaffScreen({ event, scope, prevEvent, canDismiss = true, onBack, onOpenCrew }) {
+  const { staff, invites, crewLoading } = useCrew(scope);
+  const { assignments, assignmentsLoading } = useEventAssignments(event.id);
+  const [rowBusy, setRowBusy] = useState(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [liveEv, setLiveEv] = useState(event);
+  useEffect(() => onSnapshot(doc(db, "events", event.id), (s) => { if (s.exists()) setLiveEv({ id: s.id, ...s.data() }); }), [event.id]);
+  const onCount = Object.values(assignments).filter(assignmentOn).length;
+  const isPast = (liveEv.endDate || liveEv.date || "") < localDateStr();
+
+  const act = async (key, fn, ok) => {
+    setRowBusy(key); setError(""); setNotice("");
+    try { await fn(); if (ok) setNotice(ok); }
+    catch (err) { console.error("event staff action failed:", err); setError("Couldn't save that. Check your signal and try again."); }
+    finally { setRowBusy(null); }
+  };
+  const setOn = (m, v) => {
+    const a = assignments[m.id];
+    return act(m.id, () => saveAssignment(event.id, m, scope, { permissions: v ? (a && !a.removed && !a.declined ? a.permissions : cleanPerms(m.defaultPermissions, true)) : (a?.permissions || cleanPerms(m.defaultPermissions, true)), removed: !v }, a));
+  };
+  const setJobs = (m, p) => act(m.id, () => saveAssignment(event.id, m, scope, { permissions: p }, assignments[m.id]));
+  const copyLast = () => act("copy", async () => {
+    const snap = await getDocs(collection(db, "events", prevEvent.id, "staffAssignments"));
+    const prev = {};
+    snap.docs.forEach((d) => { prev[d.id] = d.data(); });
+    for (const m of staff) {
+      const p = prev[m.id];
+      if (!p || !assignmentOn(p) || p.crewScope?.kind !== scope.kind || p.crewScope?.id !== scope.id) continue;
+      await saveAssignment(event.id, m, scope, { permissions: p.permissions }, assignments[m.id]);
+    }
+  }, `Copied the crew from ${prevEvent?.title || "the last event"}.`);
+  const clearAll = () => act("clear", async () => {
+    for (const m of staff) {
+      const a = assignments[m.id];
+      if (assignmentOn(a)) await saveAssignment(event.id, m, scope, { permissions: a.permissions, removed: true }, a);
+    }
+  }, "Crew cleared for this event.");
+
+  return (
+    <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
+      <StaffHeader title="Crew for this event" sub={`${liveEv.title || "Event"} · ${staffShortDate(liveEv.date, liveEv.endDate)}`} onBack={onBack} />
+      <div className="px-6 pt-4">
+        <p className="text-[12px] mb-3" style={{ ...body, color: T.ashDim, lineHeight: 1.5 }}>
+          Switch on whoever's working this one and pick their jobs. They get access on the event's day only. {scope.kind === "field" && liveEv.isMajor ? "This is your venue crew for the organizer's event." : ""}
+        </p>
+        {error && <p className="text-[12px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
+        {notice && <p className="text-[12px] mb-3" style={{ ...body, color: T.good }}>{notice}</p>}
+        <div className="flex gap-2 mb-4 flex-wrap">
+          {prevEvent && !isPast && (
+            <button onClick={copyLast} disabled={rowBusy !== null || crewLoading} className="px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5" style={{ ...body, border: `1px solid ${T.accent}`, color: T.accent, borderRadius: T.rPill }}>
+              <Copy size={12} /> Same crew as last event
+            </button>
+          )}
+          {onCount > 0 && !isPast && (
+            <button onClick={clearAll} disabled={rowBusy !== null} className="px-3 py-1.5 text-[12px] font-semibold" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>Clear crew</button>
+          )}
+          {onOpenCrew && (
+            <button onClick={onOpenCrew} className="px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>
+              <Users size={12} /> Manage crew
+            </button>
+          )}
+        </div>
+
+        {canDismiss && onCount === 0 && !isPast && (
+          <div className="mb-4 p-3 flex items-center justify-between gap-3" style={staffCard()}>
+            <div>
+              <div className="text-[13px] font-semibold" style={{ ...body, color: T.ash }}>I'm running check-in myself</div>
+              <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>Hides the "No crew yet" reminder for this event</div>
+            </div>
+            <OnOffSwitch label="I'm running check-in myself" on={liveEv.staffNotNeeded === true} disabled={rowBusy !== null} onChange={(v) => act("dismiss", () => setStaffNotNeeded(event.id, v))} />
+          </div>
+        )}
+
+        <div className="flex items-center justify-between mb-1">
+          <Eyebrow>Your crew</Eyebrow>
+          <span className="text-[11px] font-semibold" style={{ ...mono, color: T.ashFaint }}>{onCount} on</span>
+        </div>
+        {crewLoading || assignmentsLoading ? (
+          <div className="text-[13px] py-4 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+        ) : staff.length === 0 ? (
+          <div className="p-4" style={staffCard()}>
+            <p className="text-[13px]" style={{ ...body, color: T.ashDim }}>No one's on your crew yet.</p>
+            {onOpenCrew && <button onClick={onOpenCrew} className="mt-2 text-[12px] font-semibold" style={{ ...body, color: T.accent }}>Add people to your crew</button>}
+          </div>
+        ) : staff.map((m) => {
+          const a = assignments[m.id];
+          const on = assignmentOn(a);
+          const declined = !!a?.declined && a.removed !== true;
+          return (
+            <div key={m.id} className="mb-2 p-3" style={staffCard()}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium flex items-center gap-1.5" style={{ ...body, color: T.ash }}>
+                    {m.name}
+                    {m.permanent && <span className="text-[9px] font-semibold uppercase" style={{ ...mono, color: T.accent }}>Permanent</span>}
+                  </div>
+                  {declined ? (
+                    <div className="text-[11px]" style={{ ...body, color: T.alert }}>Can't make it{a.declined.note ? `: "${a.declined.note}"` : ""}</div>
+                  ) : !m.agreementVersion ? (
+                    <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>Not set up yet: they need to sign in and accept the staff agreement</div>
+                  ) : (
+                    <div className="text-[11px]" style={{ ...body, color: on ? T.good : T.ashFaint }}>{on ? "Working this event" : "Not on this event"}</div>
+                  )}
+                </div>
+                <OnOffSwitch label={`${m.name} on this event`} on={on} disabled={rowBusy === m.id || isPast} onChange={(v) => setOn(m, v)} />
+              </div>
+              {on && (
+                <div className="mt-2">
+                  <JobChips perms={a.permissions} disabled={rowBusy === m.id || isPast} onToggle={(p) => setJobs(m, p)} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {invites.length > 0 && (
+          <p className="text-[11px] mt-2" style={{ ...body, color: T.ashFaint }}>{invites.length} invited {invites.length === 1 ? "person hasn't" : "people haven't"} signed in yet, so they can't be put on events.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Right after publishing (decision 19).
+function PublishedCrewPrompt({ event, onAddCrew, onDone }) {
+  const [liveEv, setLiveEv] = useState(event);
+  useEffect(() => onSnapshot(doc(db, "events", event.id), (s) => { if (s.exists()) setLiveEv({ id: s.id, ...s.data() }); }), [event.id]);
+  const n = liveEv?.staffSummary?.assigned || 0;
+  return (
+    <div className="h-full flex flex-col justify-center px-6" style={{ ...flatBg }}>
+      <div className="mb-2 flex items-center gap-2" style={{ color: T.good }}><Check size={18} /><span className="text-[11px] font-semibold uppercase" style={{ ...mono, letterSpacing: "0.08em" }}>Published</span></div>
+      <h1 className="text-[22px] font-semibold mb-2" style={{ ...display, color: T.ash }}>{liveEv.title || "Your event"} is live</h1>
+      <p className="text-[13px] mb-6" style={{ ...body, color: T.ashDim, lineHeight: 1.55 }}>
+        {n > 0 ? `Your crew is set: ${n} ${n === 1 ? "person" : "people"} from your permanent crew. You can change who's working and their jobs anytime.` : "Who's working it? Put your crew on now so nobody's scrambling the week of."}
+      </p>
+      <div className="mb-3"><PrimaryButton onClick={onAddCrew}>{n > 0 ? "Review the crew" : "Add your crew"}</PrimaryButton></div>
+      <button onClick={onDone} className="w-full py-3 text-[13px] font-semibold" style={{ ...body, border: `1px solid ${T.line}`, color: T.ash, borderRadius: T.rPill }}>Not now</button>
+    </div>
+  );
+}
+
+function staffEventHasPacking(ev) {
+  return Array.isArray(ev?.packingList?.sections) && ev.packingList.sections.some((s) => (s.items || []).length > 0);
+}
+
+// Staff side: today's events with their jobs, then upcoming with Can't Make It.
+// crewKind: "field" (owners app) | "organizer" (Major app).
+function StaffHomeScreen({ user, crewKind, onOpenJob, onLogout }) {
+  const { myAssignments, myAssignmentsLoading } = useMyAssignments(user?.uid);
+  const mine = myAssignments.filter((a) => a.crewScope?.kind === crewKind && a.removed !== true);
+  const { eventsById, eventsByIdLoading } = useEventsByIds(mine.map((a) => a.eventId));
+  const [, setTick] = useState(0);
+  useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 60000); return () => clearInterval(t); }, []);
+  const [declining, setDeclining] = useState(null); // { a, ev }
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState("");
+  const rows = mine
+    .map((a) => ({ a, ev: eventsById[a.eventId] }))
+    .filter((r) => r.ev && !r.ev.deleted && !r.ev.canceled && !r.ev.draft)
+    .sort((x, y) => (x.ev.date || "").localeCompare(y.ev.date || "") || (x.ev.startTime || "").localeCompare(y.ev.startTime || ""));
+  const today = rows.filter((r) => staffDayOpenClient(r.ev));
+  const upcoming = rows.filter((r) => !staffDayStartedClient(r.ev));
+  const loading = myAssignmentsLoading || (mine.length > 0 && eventsByIdLoading);
+
+  const doDecline = async () => {
+    setBusy(declining.a.eventId); setError("");
+    try { await declineAssignment(declining.a.eventId, note.trim()); setDeclining(null); setNote(""); }
+    catch (err) { console.error("decline failed:", err); setError("Couldn't send that. It may already be the event's day; tell them directly."); }
+    finally { setBusy(null); }
+  };
+  const doUndo = async (eventId) => {
+    setBusy(eventId); setError("");
+    try { await undoDecline(eventId); } catch (err) { console.error("undo decline failed:", err); setError("Couldn't undo that. Try again."); }
+    finally { setBusy(null); }
+  };
+
+  return (
+    <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
+      <div className="px-6 pt-6 pb-4 flex items-start justify-between">
+        <div>
+          <div className="mb-1 flex items-center gap-2" style={{ color: T.accent }}><Users size={15} /><span className="text-[11px] font-semibold uppercase" style={{ ...mono, letterSpacing: "0.08em" }}>Crew</span></div>
+          <div className="text-[20px] font-semibold" style={{ ...display, color: T.ash }}>Today</div>
+          <div className="text-[12px]" style={{ ...body, color: T.ashFaint }}>{user?.email}</div>
+        </div>
+        <button onClick={onLogout} className="px-3 py-1.5 text-[12px] font-medium flex items-center gap-1.5" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>
+          <LogOut size={13} /> Sign out
+        </button>
+      </div>
+      <div className="px-6">
+        {error && <p className="text-[12px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
+        {loading ? (
+          <div className="text-[13px] py-8 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+        ) : (
+          <>
+            {today.length === 0 ? (
+              <div className="p-4 mb-6" style={staffCard()}>
+                <p className="text-[13px]" style={{ ...body, color: T.ashDim }}>No events assigned today.</p>
+                <p className="text-[11px] mt-1" style={{ ...body, color: T.ashFaint }}>Your jobs open here on the day of each event you're working.</p>
+              </div>
+            ) : today.map(({ a, ev }) => {
+              const p = cleanPerms(a.permissions, false);
+              const declined = !!a.declined;
+              return (
+                <div key={ev.id} className="mb-3 p-4" style={staffCard()}>
+                  <div className="text-[15px] font-semibold" style={{ ...display, color: T.ash }}>{ev.title}</div>
+                  <div className="text-[12px] flex items-center gap-1.5 mb-3" style={{ ...body, color: T.ashFaint }}>
+                    <Calendar size={12} /> {ev.startTime ? formatTimeStr(ev.startTime) : "Today"}{ev.fieldName || ev.venueName ? ` · ${ev.fieldName || ev.venueName}` : ""}
+                  </div>
+                  {declined ? (
+                    <p className="text-[12px]" style={{ ...body, color: T.alert }}>You said you can't make this one. Ask them to put you back on if that changed.</p>
+                  ) : (
+                    <div className="flex gap-2">
+                      {p.checkIn && (
+                        <button onClick={() => onOpenJob(ev, "checkIn")} className="flex-1 py-2.5 text-[13px] font-semibold flex items-center justify-center gap-1.5" style={{ ...body, background: T.accent, color: T.onAccent, borderRadius: T.rPill }}>
+                          <QrCode size={14} /> Check-in
+                        </button>
+                      )}
+                      {p.packCheck && staffEventHasPacking(ev) && (
+                        <button onClick={() => onOpenJob(ev, "packCheck")} className="flex-1 py-2.5 text-[13px] font-semibold flex items-center justify-center gap-1.5" style={{ ...body, border: `1px solid ${T.accent}`, color: T.accent, borderRadius: T.rPill }}>
+                          <Check size={14} /> Pack List
+                        </button>
+                      )}
+                      {!p.checkIn && !(p.packCheck && staffEventHasPacking(ev)) && <p className="text-[12px]" style={{ ...body, color: T.ashFaint }}>No jobs for you here yet. Ask them which ones you're doing.</p>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <div className="mt-6"><Eyebrow>Upcoming</Eyebrow></div>
+            {upcoming.length === 0 ? (
+              <p className="text-[12px] mb-4" style={{ ...body, color: T.ashFaint }}>Nothing else on your schedule yet.</p>
+            ) : upcoming.map(({ a, ev }) => (
+              <div key={ev.id} className="mb-2 p-3 flex items-center justify-between gap-3" style={staffCard()}>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold truncate" style={{ ...body, color: T.ash }}>{ev.title}</div>
+                  <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>{staffShortDate(ev.date, ev.endDate)}{ev.startTime ? ` · ${formatTimeStr(ev.startTime)}` : ""}</div>
+                  {a.declined ? (
+                    <div className="text-[11px]" style={{ ...body, color: T.alert }}>You can't make it{a.declined.note ? `: "${a.declined.note}"` : ""}</div>
+                  ) : (
+                    <div className="text-[11px]" style={{ ...body, color: T.ashDim }}>{VISIBLE_STAFF_JOBS.filter((j) => cleanPerms(a.permissions, false)[j]).map((j) => STAFF_JOB_LABELS[j]).join(", ") || "No jobs yet"}</div>
+                  )}
+                </div>
+                {a.declined ? (
+                  <button onClick={() => doUndo(ev.id)} disabled={busy === ev.id} className="px-3 py-1.5 text-[12px] font-semibold flex-shrink-0" style={{ ...body, border: `1px solid ${T.line}`, color: T.ash, borderRadius: T.rPill }}>I can make it</button>
+                ) : (
+                  <button onClick={() => { setDeclining({ a, ev }); setNote(""); }} disabled={busy === ev.id} className="px-3 py-1.5 text-[12px] font-semibold flex-shrink-0" style={{ ...body, border: `1px solid ${T.alert}`, color: T.alert, borderRadius: T.rPill }}>Can't make it</button>
+                )}
+              </div>
+            ))}
+          </>
+        )}
+        <p className="text-[11px] mt-4" style={{ ...body, color: T.ashFaint, lineHeight: 1.5 }}>Your access opens on each event's day, for the jobs you're given. Questions? Ask whoever runs the event.</p>
+      </div>
+
+      {declining && (
+        <div className="fixed inset-0 flex items-center justify-center px-6" style={{ background: "rgba(0,0,0,0.5)", zIndex: 2000 }} onClick={() => busy === null && setDeclining(null)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full p-5" style={{ background: T.panel, borderRadius: 8, maxWidth: 360 }}>
+            <div className="text-[15px] font-semibold mb-1" style={{ ...display, color: T.ash }}>Can't make {declining.ev.title}?</div>
+            <p className="text-[12px] mb-3" style={{ ...body, color: T.ashDim }}>We'll let them know so they can cover it. You can undo this until the event's day.</p>
+            <TextField label="Note (optional)" value={note} onChange={(v) => setNote(v.slice(0, DECLINE_NOTE_MAX))} placeholder="Out of town that weekend" rows={2} />
+            <div className="flex gap-2">
+              <button onClick={() => setDeclining(null)} disabled={busy !== null} className="flex-1 py-2.5 text-[13px] font-medium" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>Never mind</button>
+              <button onClick={doDecline} disabled={busy !== null} className="flex-1 py-2.5 text-[13px] font-semibold" style={{ ...display, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: busy !== null ? 0.6 : 1 }}>{busy !== null ? "Sending…" : "Can't Make It"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Pack List check (decision 30): find the player, open the party, mark each
+// person Passed or Missing items. Record only — never blocks check-in.
+function PackCheckScreen({ event, onBack }) {
+  const { bookings, bookingsLoading } = useEventBookings(event.id);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null); // booking
+  const list = bookings
+    .filter((b) => !q.trim() || String(b.callsign || "").toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => String(a.callsign || "").localeCompare(String(b.callsign || "")));
+  return (
+    <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
+      <StaffHeader title="Pack List" sub={event.title} onBack={onBack} />
+      <div className="px-6 pt-4">
+        <div className="mb-3 flex items-center gap-2 px-3" style={{ ...staffCard(), minHeight: 44 }}>
+          <Search size={15} color={T.ashFaint} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search callsign" className="flex-1 bg-transparent outline-none text-[14px]" style={{ ...body, color: T.ash }} />
+        </div>
+        {bookingsLoading ? (
+          <div className="text-[13px] py-6 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+        ) : list.length === 0 ? (
+          <p className="text-[12px]" style={{ ...body, color: T.ashFaint }}>No players found.</p>
+        ) : list.map((b) => (
+          <button key={b.uid || b.id} onClick={() => setOpen(b)} className="w-full mb-2 p-3 flex items-center justify-between text-left" style={staffCard()}>
+            <div>
+              <div className="text-[13px] font-semibold" style={{ ...body, color: T.ash }}>{b.callsign || "Player"}</div>
+              <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>{(b.attendeeCount || 1) > 1 ? `Party of ${b.attendeeCount}` : "1 player"}{b.checkedIn ? " · checked in" : ""}</div>
+            </div>
+            <ChevronRight size={16} color={T.ashFaint} />
+          </button>
+        ))}
+      </div>
+      {open && <PackCheckParty event={event} booking={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function PackCheckParty({ event, booking, onClose }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(null);
+  const [missing, setMissing] = useState({}); // { [attendeeKey]: { [itemId]: true } }
+  const uid = booking.uid || booking.id;
+  const load = async () => {
+    setError("");
+    try { setData(await loadPackCheck(event.id, uid)); }
+    catch (err) { console.error("loadPackCheck failed:", err); setError(staffErrorMessage(err)); }
+  };
+  useEffect(() => { load(); }, [event.id, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const items = (data?.list?.sections || []).flatMap((s) => (s.items || []).map((i) => ({ ...i, section: s.title })));
+  const ordered = [...items.filter((i) => i.required), ...items.filter((i) => !i.required)];
+  const record = async (key, status) => {
+    setBusy(key); setError("");
+    try {
+      await savePackCheck(event.id, uid, key, status, Object.keys(missing[key] || {}).filter((id) => missing[key][id]));
+      await load();
+    } catch (err) { console.error("savePackCheck failed:", err); setError(staffErrorMessage(err)); }
+    finally { setBusy(null); }
+  };
+  return (
+    <div className="fixed inset-0 overflow-y-auto" style={{ background: T.void, zIndex: 2000 }}>
+      <StaffHeader title={booking.callsign || "Player"} sub="Pack List check" onBack={onClose} />
+      <div className="px-6 pt-4 pb-24">
+        {error && <p className="text-[12px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
+        {!data ? (
+          !error && <div className="text-[13px] py-6 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+        ) : data.attendees.map((p) => {
+          const ticks = data.ticks?.[p.key] || {};
+          const check = data.staffCheck?.[p.key];
+          const sel = missing[p.key] || {};
+          const nSel = Object.values(sel).filter(Boolean).length;
+          return (
+            <div key={p.key} className="mb-4 p-4" style={staffCard()}>
+              <div className="flex items-center justify-between mb-2">
+                <div className="text-[14px] font-semibold" style={{ ...display, color: T.ash }}>{p.name}</div>
+                {check && <Pill label={check.status === "passed" ? "Passed" : `Missing ${check.missing?.length || 0}`} tone={check.status === "passed" ? "good" : "alert"} />}
+              </div>
+              <div className="text-[11px] mb-2" style={{ ...body, color: T.ashFaint }}>Tap anything they don't have. ✓ = they ticked it off in the app.</div>
+              {ordered.map((i) => (
+                <button key={i.id} onClick={() => setMissing((m) => ({ ...m, [p.key]: { ...(m[p.key] || {}), [i.id]: !sel[i.id] } }))} className="w-full flex items-center justify-between py-1.5 text-left" style={{ borderBottom: `1px solid ${T.line}` }}>
+                  <span className="text-[13px]" style={{ ...body, color: sel[i.id] ? T.alert : T.ash, textDecoration: sel[i.id] ? "line-through" : "none" }}>
+                    {i.label}{i.qty ? ` · ${i.qty}` : ""}{i.required ? "" : <span style={{ color: T.ashFaint }}> (optional)</span>}
+                  </span>
+                  <span className="text-[11px] flex-shrink-0 ml-2" style={{ ...mono, color: ticks[i.id] ? T.good : T.ashFaint }}>{ticks[i.id] ? "✓" : ""}</span>
+                </button>
+              ))}
+              <div className="flex gap-2 mt-3">
+                <button onClick={() => record(p.key, "passed")} disabled={busy !== null || nSel > 0} className="flex-1 py-2.5 text-[13px] font-semibold" style={{ ...body, background: T.good, color: T.onGood, borderRadius: T.rPill, opacity: busy !== null || nSel > 0 ? 0.5 : 1 }}>Passed</button>
+                <button onClick={() => record(p.key, "missing")} disabled={busy !== null || nSel === 0} className="flex-1 py-2.5 text-[13px] font-semibold" style={{ ...body, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: busy !== null || nSel === 0 ? 0.5 : 1 }}>{nSel > 0 ? `Missing ${nSel}` : "Missing items"}</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -7869,115 +8382,6 @@ function StaffVerifyEmailScreen({ email, sent, onCheck, onResend, onLogout }) {
       <button onClick={onLogout} className="w-full py-3 text-[13px] font-medium flex items-center justify-center gap-2" style={{ ...body, color: T.ashFaint }}>
         <LogOut size={14} /> Sign out
       </button>
-    </div>
-  );
-}
-
-function StaffHomeScreen({ grants, user, onOpenRoster, onLogout }) {
-  const fieldIds = [...new Set(grants.map((g) => g.fieldId))].slice(0, 10);
-  const key = fieldIds.join(",");
-  const [events, setEvents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  // The staff phone is at the field, so its own date is the field's date.
-  // Re-checked every minute so an app left open overnight rolls over.
-  const [today, setToday] = useState(() => localDateStr());
-  useEffect(() => {
-    const t = setInterval(() => setToday(localDateStr()), 60000);
-    return () => clearInterval(t);
-  }, []);
-  useEffect(() => {
-    if (!key) {
-      setEvents([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const unsub = onSnapshot(
-      query(collection(db, "events"), where("fieldId", "in", key.split(","))),
-      (snap) => {
-        setEvents(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setLoading(false);
-      },
-      (err) => {
-        console.error("StaffHomeScreen events error:", err);
-        setLoading(false);
-      }
-    );
-    return unsub;
-  }, [key]);
-  // Organizers' Majors at these fields where the venue checks players in
-  // (2026-11-28).
-  const [hostedEvents, setHostedEvents] = useState([]);
-  useEffect(() => {
-    if (!key) { setHostedEvents([]); return undefined; }
-    return onSnapshot(
-      query(collection(db, "events"), where("venueFieldId", "in", key.split(","))),
-      (snap) => setHostedEvents(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(venueChecksInEv)),
-      (err) => console.error("StaffHomeScreen hosted events error:", err)
-    );
-  }, [key]);
-
-  // Today only (Michael, 2026-10-27). Organizer-hosted events at the field
-  // belong to the organizer, unless the venue was agreed to check players in.
-  const todays = [...events.filter((e) => !e.hostOwnerId), ...hostedEvents]
-    .filter((e) => !e.draft && !e.deleted && !e.canceled && e.date && e.date <= today && today <= (e.endDate || e.date))
-    .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
-  const byField = fieldIds.map((fid) => ({
-    fieldId: fid,
-    fieldName: grants.find((g) => g.fieldId === fid)?.fieldName || "Your field",
-    events: todays.filter((e) => e.fieldId === fid || e.venueFieldId === fid),
-  }));
-
-  return (
-    <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
-      <div className="px-6 pt-6 pb-4 flex items-start justify-between">
-        <div>
-          <div className="mb-1 flex items-center gap-2" style={{ color: T.accent }}><Users size={15} /><span className="text-[11px] font-semibold uppercase" style={{ ...mono, letterSpacing: "0.08em" }}>Field Staff</span></div>
-          <div className="text-[20px] font-semibold" style={{ ...display, color: T.ash }}>Today's Check-In</div>
-          <div className="text-[12px]" style={{ ...body, color: T.ashFaint }}>{user?.email}</div>
-        </div>
-        <button onClick={onLogout} className="px-3 py-1.5 text-[12px] font-medium flex items-center gap-1.5 transition-transform duration-100 active:scale-95" style={{ ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: T.rPill }}>
-          <LogOut size={13} /> Sign out
-        </button>
-      </div>
-
-      <div className="px-6">
-        {loading ? (
-          <div className="text-[13px] py-8 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
-        ) : byField.map((f) => (
-          <div key={f.fieldId} className="mb-6">
-            <Eyebrow>{f.fieldName}</Eyebrow>
-            {f.events.length === 0 ? (
-              <div className="p-4" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-                <p className="text-[13px]" style={{ ...body, color: T.ashDim }}>No events today at {f.fieldName}.</p>
-                <p className="text-[11px] mt-1" style={{ ...body, color: T.ashFaint }}>Check-in opens here on the day of each event.</p>
-              </div>
-            ) : f.events.map((ev) => (
-              <button
-                key={ev.id}
-                onClick={() => onOpenRoster(ev)}
-                className="w-full mb-2 p-4 flex items-center justify-between text-left transition-transform duration-100 active:scale-[0.98]"
-                style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}
-              >
-                <div className="min-w-0">
-                  <div className="text-[14px] font-semibold" style={{ ...display, color: T.ash }}>{ev.title}</div>
-                  <div className="text-[12px] flex items-center gap-1.5" style={{ ...body, color: T.ashFaint }}>
-                    <Calendar size={12} />
-                    {ev.startTime ? formatTimeStr(ev.startTime) : "Today"}
-                    {typeof ev.bookedCount === "number" ? ` · ${ev.bookedCount} booked` : ""}
-                  </div>
-                </div>
-                <span className="text-[12px] font-semibold flex items-center gap-1 flex-shrink-0" style={{ ...body, color: T.accent }}>
-                  <QrCode size={14} /> Check In
-                </span>
-              </button>
-            ))}
-          </div>
-        ))}
-        <p className="text-[11px]" style={{ ...body, color: T.ashFaint, lineHeight: 1.5 }}>
-          As staff you can check players in on event days. Questions about your access? Ask the field's owner.
-        </p>
-      </div>
     </div>
   );
 }
@@ -8133,6 +8537,10 @@ export default function App() {
   const [activeFieldId, setActiveFieldId] = useState(null);
   const [editingEvent, setEditingEvent] = useState(null); // null = new event
   const [rosterEvent, setRosterEvent] = useState(null);
+  // Staff controls (2026-11-29).
+  const [staffEvent, setStaffEvent] = useState(null);
+  const [staffBack, setStaffBack] = useState(null);
+  const [publishedEvent, setPublishedEvent] = useState(null);
   // Venue mode = the event editor in organizer form (typed-in venue, no
   // claimed field). Only meaningful for NEW events; an existing event's mode
   // comes from its own isMajor flag (fieldId/isMajor never change after create).
@@ -8156,7 +8564,9 @@ export default function App() {
   // sign-in (turns pending invites for a verified email into grants, or
   // sends the verification link). staffInviteCheck.uid ties the result to
   // the account it was run for, so switching accounts re-runs it.
-  const { grants: staffGrants, grantsLoading: staffGrantsLoading } = useMyStaffGrants(user?.uid);
+  const { grants: allStaffGrants, grantsLoading: staffGrantsLoading } = useMyStaffGrants(user?.uid);
+  // This app is for field crews; organizer crews use Atlas Major.
+  const staffGrants = allStaffGrants.filter((g) => g.crewKind !== "organizer");
   const [staffInviteCheck, setStaffInviteCheck] = useState({ uid: null, status: null });
   const hasProfile = !!profile;
   useEffect(() => {
@@ -8230,6 +8640,19 @@ export default function App() {
     openCheckInFor(pick);
   };
   const closeOverlay = () => setOverlay(null);
+  // Staff controls (2026-11-29): an event's crew page. A field event uses
+  // that field's crew; an organizer's Major at this owner's field uses this
+  // field's crew as the venue crew.
+  const staffScopeFor = (ev) => {
+    if (!ev) return null;
+    const fid = ev.isMajor ? ev.venueFieldId : ev.fieldId;
+    const f = myFields.find((x) => x.id === fid);
+    return f ? { kind: "field", id: f.id, name: f.name } : null;
+  };
+  const openEventStaff = (ev) => { setStaffBack(overlay); setStaffEvent(ev); setOverlay("eventStaff"); };
+  const prevEventFor = (ev) => (allMyEvents || [])
+    .filter((e) => e.id !== ev.id && !e.deleted && !e.canceled && !e.hostOwnerId && e.fieldId === ev.fieldId && e.date && e.date < (ev.date || ""))
+    .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
 
   const handleLogout = async () => {
     await signOut();
@@ -8273,6 +8696,8 @@ export default function App() {
   } else if (staffOnly) {
     if (overlay === "checkIn" && rosterEvent) {
       content = <CheckInScreen event={rosterEvent} onBack={() => setOverlay("roster")} />;
+    } else if (overlay === "packCheck" && rosterEvent) {
+      content = <PackCheckScreen event={rosterEvent} onBack={closeOverlay} />;
     } else if (overlay === "roster" && rosterEvent) {
       content = (
         <RosterScreen
@@ -8288,7 +8713,14 @@ export default function App() {
         />
       );
     } else {
-      content = <StaffHomeScreen grants={staffGrants} user={user} onOpenRoster={openRoster} onLogout={handleLogout} />;
+      content = (
+        <StaffHomeScreen
+          user={user}
+          crewKind="field"
+          onOpenJob={(ev, job) => { if (job === "packCheck") { setRosterEvent(ev); setOverlay("packCheck"); } else openRoster(ev); }}
+          onLogout={handleLogout}
+        />
+      );
     }
   } else if (!hasFields && ownershipLoading) {
     // Don't flash the claim gate at an owner whose fields haven't loaded yet.
@@ -8327,7 +8759,34 @@ export default function App() {
     // the myFields listener catches up.
     content = <ClaimRequiredScreen pendingFields={pendingFields} onClaim={openClaim} onLogout={handleLogout} />;
   } else if (overlay === "staffManage" && hasFields) {
-    content = <StaffManageScreen myFields={myFields} onBack={closeOverlay} />;
+    content = (
+      <CrewScreen
+        scopes={myFields.map((f) => ({ kind: "field", id: f.id, name: f.name }))}
+        events={allMyEvents}
+        onBack={closeOverlay}
+        onOpenEventStaff={openEventStaff}
+      />
+    );
+  } else if (overlay === "eventStaff" && staffEvent && staffScopeFor(staffEvent)) {
+    content = (
+      <EventStaffScreen
+        key={staffEvent.id}
+        event={staffEvent}
+        scope={staffScopeFor(staffEvent)}
+        prevEvent={staffEvent.isMajor ? null : prevEventFor(staffEvent)}
+        canDismiss={!staffEvent.isMajor}
+        onBack={() => setOverlay(staffBack === "eventOverview" || staffBack === "staffManage" || staffBack === "eventEdit" ? staffBack : null)}
+        onOpenCrew={() => setOverlay("staffManage")}
+      />
+    );
+  } else if (overlay === "crewPrompt" && publishedEvent) {
+    content = (
+      <PublishedCrewPrompt
+        event={publishedEvent}
+        onAddCrew={() => { setStaffBack(null); setStaffEvent(publishedEvent); setOverlay("eventStaff"); }}
+        onDone={closeOverlay}
+      />
+    );
   } else if (overlay === "billing") {
     content = <FeeModelScreen profile={profile} user={user} onBack={closeOverlay} />;
   } else if (overlay === "payouts") {
@@ -8351,6 +8810,7 @@ export default function App() {
         onEdit={() => setOverlay("fieldEdit")}
         onOpenEvent={(ev) => openEventOverview(activeField, ev)}
         onCreateEvent={(field) => openEventEdit(field, null)}
+        onOpenCrew={() => setOverlay("staffManage")}
       />
     );
   } else if (overlay === "fieldEdit" && activeField) {
@@ -8373,6 +8833,7 @@ export default function App() {
         onOpenRoster={openRoster}
         onOpenCheckIn={openCheckInFor}
         allMyEvents={allMyEvents}
+        onOpenStaff={openEventStaff}
       />
     );
   } else if (overlay === "venueRequest" && venueRequestId) {
@@ -8398,6 +8859,8 @@ export default function App() {
         updateEvent={updateEvent}
         newEventId={newEventId}
         allFields={allFields}
+        onPublished={(ev) => { setPublishedEvent(ev); setOverlay("crewPrompt"); }}
+        onOpenStaff={editReadOnly && editingEvent && staffScopeFor(editingEvent) ? openEventStaff : undefined}
       />
     );
   } else if (overlay === "roster" && rosterEvent) {
@@ -8506,6 +8969,7 @@ export default function App() {
           hostedEvents={hostedEvents}
           onOpenVenueRequest={(ev) => { setVenueRequestId(ev.id); setOverlay("venueRequest"); }}
           onOpenHostedEvent={openHostedEvent}
+          onOpenEventStaff={openEventStaff}
           onLogout={handleLogout}
         />
       );
