@@ -252,3 +252,26 @@ export function useAfterActionCandidate(events) {
 
   return { afterActionBanner: banner, afterActionChecking: checking };
 }
+
+// Venue approval (2026-11-28). Atlas Major events whose venue is one of this
+// owner's fields (venueFieldId). `requests` are the ones waiting on this
+// owner (or recently answered); `hosted` are approved and live. Organizers
+// own these events — the field side only ever reads them, and answers
+// requests through the respondVenueRequest Cloud Function.
+export function useVenueHosting(fieldIds, uid) {
+  const [events, setEvents] = useState([]);
+  const key = (fieldIds || []).slice(0, 10).join(",");
+  useEffect(() => {
+    if (!key || !uid) { setEvents([]); return undefined; }
+    return onSnapshot(
+      query(collection(db, "events"), where("venueFieldId", "in", key.split(","))),
+      (snap) => setEvents(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.isMajor === true && !e.deleted)),
+      (err) => console.error("useVenueHosting error:", err)
+    );
+  }, [key, uid]);
+  const mine = events.filter((e) => e.venueRequest?.fieldOwnerUid === uid || e.venueLinked === true);
+  return {
+    requests: mine.filter((e) => e.venueRequest?.fieldOwnerUid === uid && ["pending", "countered"].includes(e.venueRequest?.status)),
+    hosted: mine.filter((e) => e.venueLinked === true && !e.draft && !e.canceled).sort((a, b) => (a.date || "").localeCompare(b.date || "")),
+  };
+}

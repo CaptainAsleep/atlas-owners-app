@@ -10,7 +10,7 @@ import { useOwnerAuth } from "./hooks/useOwnerAuth";
 import { CURRENT_TERMS_VERSION, TERMS_OF_USE, PRIVACY_POLICY, EULA, ORGANIZER_TERMS_VERSION, ORGANIZER_TERMS_OF_USE, ORGANIZER_PRIVACY_POLICY, ORGANIZER_EULA, STAFF_AGREEMENT_VERSION, staffAgreementText } from "./legalText";
 import { useMyStaffGrants, useFieldStaff, inviteStaff, resendStaffInvite, removeStaff, cancelStaffInvite, acceptStaffAgreement, runAcceptStaffInvites, staffErrorMessage, STAFF_CAP } from "./hooks/useStaff";
 import { useAllFields, useMyFields, useMyPendingClaims, useFieldActions, useBannedPlayers, useBanActions, useFieldShippingAddress, useShippingAddressActions } from "./hooks/useOwnerFields";
-import { useOwnerEvents, useOwnerEventActions, useAfterActionCandidate } from "./hooks/useOwnerEvents";
+import { useOwnerEvents, useOwnerEventActions, useAfterActionCandidate, useVenueHosting } from "./hooks/useOwnerEvents";
 import { useEventWaivers, useRecentActivity, usePublicCallsigns } from "./hooks/useEventWaivers";
 import { useEventBookings, useAttendeeDetails, useEventInterestedCount, useOwnerFinancials, useOwnerReservationStats, checkInFromScan, checkInPlayer } from "./hooks/useEventBookings";
 import { useSWUpdate } from "./hooks/useSWUpdate";
@@ -659,7 +659,7 @@ function CapacityBar({ booked, cap, segments }) {
 }
 
 /* ---------- Home (Ops Board) ---------- */
-function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pendingLoading, events, eventsLoading, activity, activityLoading, onOpenField, onOpenClaim, onOpenEventsList, onCreateEvent, onOpenEvent, onOpenPayouts, onOpenBilling, onOpenYearInReview, onLogout, isFieldOwner, isOrganizer, onOpenRoster, onOpenCheckIn, onOpenAnalytics }) {
+function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pendingLoading, events, eventsLoading, activity, activityLoading, onOpenField, onOpenClaim, onOpenEventsList, onCreateEvent, onOpenEvent, onOpenPayouts, onOpenBilling, onOpenYearInReview, onLogout, isFieldOwner, isOrganizer, onOpenRoster, onOpenCheckIn, onOpenAnalytics, venueRequests = [], hostedEvents = [], onOpenVenueRequest, onOpenHostedEvent }) {
   const showFieldsSection = isFieldOwner || !isOrganizer;
   const today = localDateStr();
   const upcoming = events
@@ -683,6 +683,13 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
   const headerName = profile?.organizerName || (myFields.length === 1 ? myFields[0].name : profile?.name) || "Owner";
 
   const attention = [];
+  // Venue approval (2026-11-28): organizers asking to run a Major here.
+  venueRequests.forEach((ev) => {
+    const vr = ev.venueRequest || {};
+    attention.push(vr.status === "pending"
+      ? { key: `vr-${ev.id}`, tone: "accent", icon: Calendar, title: `Event request: ${ev.title || "Untitled event"}`, sub: `${vr.organizerName || "An organizer"} wants to run it at ${vr.fieldName || "your field"} · approve, decline or suggest changes`, onClick: () => onOpenVenueRequest(ev) }
+      : { key: `vr-${ev.id}`, tone: "faint", icon: Calendar, title: `Waiting on ${vr.organizerName || "the organizer"}: ${ev.title || "event"}`, sub: "You suggested changes. They'll accept them or send it again.", onClick: () => onOpenVenueRequest(ev) });
+  });
   if ((myFields.length > 0 || isOrganizer) && !profile?.payoutsEnabled) {
     attention.push({ key: "payouts", tone: "accent", icon: TrendingUp, title: "Set up payouts", sub: "Players can't pay for bookings until this is done. Takes a few minutes.", onClick: onOpenPayouts });
   }
@@ -822,6 +829,25 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
                   </Tag>
                 );
               })}
+            </div>
+          </>
+        )}
+
+        {/* Majors run by organizers at this owner's field (read-only here) */}
+        {hostedEvents.filter((ev) => (ev.endDate || ev.date || "") >= localDateStr()).length > 0 && (
+          <>
+            <SectionHead title="Run by organizers" />
+            <div className="flex flex-col gap-2">
+              {hostedEvents.filter((ev) => (ev.endDate || ev.date || "") >= localDateStr()).slice(0, 4).map((ev) => (
+                <button key={ev.id} onClick={() => onOpenHostedEvent(ev)} className="w-full flex items-center gap-3 text-left transition-transform duration-100 active:scale-[0.98]" style={{ ...card, padding: "10px 14px 10px 10px" }}>
+                  <DateBlock date={ev.date} />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[14px] font-semibold truncate" style={{ ...body, color: T.ash }}>{ev.title}</span>
+                    <span className="block text-[12px] truncate" style={{ ...body, color: T.ashDim }}>Run by {ev.hostName || ev.venueRequest?.organizerName || "an organizer"} · {ev.bookedCount || 0}{typeof ev.maxCapacity === "number" ? `/${ev.maxCapacity}` : ""} booked</span>
+                  </span>
+                  <ChevronRight size={16} color={T.ashFaint} className="flex-shrink-0" />
+                </button>
+              ))}
             </div>
           </>
         )}
@@ -3118,7 +3144,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
 // typed in (or copied from an Atlas field) and lives on the event itself.
 // The mode is fixed for an event's life — isMajor/fieldId/hostOwnerId are
 // immutable in the Firestore rules.
-function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields }) {
+function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, readOnly = false, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields }) {
   // Step-by-step layout (2026-11 redesign). Every field still lives in this
   // one component's state, so moving between steps never loses anything.
   const EDIT_STEPS = ["Basics", "Tickets", "Details", "Review"];
@@ -3201,6 +3227,10 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
   // Rough editor-side check (no time zone math needed: both are the event's
   // wall clock). The real rule is salesCutoffMs in the player app/functions.
   const salesLastDay = endDate || date;
+  // "Sat, Nov 28, 2026" — parsed as a local date (no UTC shift).
+  const salesCloseDateLabel = /^\d{4}-\d{2}-\d{2}$/.test(salesCloseDate)
+    ? new Date(`${salesCloseDate}T00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+    : salesCloseDate;
   const salesCutoffIgnored = !!salesCloseDate && !!salesLastDay && (
     salesCloseDate > salesLastDay
     || (salesCloseDate === salesLastDay && /^\d{2}:\d{2}$/.test(endTime || "") && (salesCloseTime || "23:59") >= endTime)
@@ -3575,7 +3605,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     ["Where", venueMode ? ([venueName, venueCity].filter(Boolean).join(", ") || "—") : (field?.name || "—")],
     ["Price", isFreeEvent ? "Free" : (displayPrice(price) || "—")],
     ["Capacity", String(maxCapacity || "").trim() ? String(maxCapacity) : "No limit"],
-    ["Ticket sales close", salesCloseDate && !salesCutoffIgnored ? `${salesCloseDate} · ${formatTimeStr(salesCloseTime || "23:59")}` : "When the event ends"],
+    ["Ticket sales close", salesCloseDate && !salesCutoffIgnored ? `${salesCloseDateLabel} · ${formatTimeStr(salesCloseTime || "23:59")}` : "When the event ends"],
     ["Waiver", String(waiverText || "").trim() ? "Yes" : "None"],
     ["Check-in patch", patchImageUrl ? "Yes" : "None"],
   ];
@@ -3586,7 +3616,8 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         <button onClick={onBack} aria-label="Close" className="flex items-center justify-center flex-shrink-0 transition-transform duration-100 active:scale-90" style={{ width: 44, height: 44, borderRadius: 12, background: T.panel, border: `1px solid ${T.line}` }}>
           <X size={18} color={T.ash} />
         </button>
-        <div className="flex-1 text-center text-[15px] font-semibold" style={{ ...body, color: T.ash }}>{existing ? "Edit event" : "New event"}</div>
+        <div className="flex-1 text-center text-[15px] font-semibold" style={{ ...body, color: T.ash }}>{readOnly ? "Event at your field" : existing ? "Edit event" : "New event"}</div>
+        {readOnly ? <div style={{ width: 44 }} /> : (
         <button
           onClick={() => handleSave(true)}
           disabled={saving || !hasChanges}
@@ -3595,6 +3626,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         >
           Save draft
         </button>
+        )}
       </div>
 
       <div className="grid gap-1.5 px-5 pt-4" style={{ gridTemplateColumns: `repeat(${EDIT_STEPS.length}, minmax(0, 1fr))` }}>
@@ -3608,6 +3640,14 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
 
       <div className="px-5 pt-4" style={{ maxWidth: "100%" }}>
         <div className="text-[32px] font-bold uppercase leading-none mb-5" style={{ ...cond, color: T.ash }}>{stepTitles[step]}</div>
+        {readOnly && (
+          <div className="p-3 mb-4 text-[12px]" style={{ ...body, color: T.ashDim, background: T.panelAlt, borderRadius: T.rCard }}>
+            Run by <b style={{ color: T.ash }}>{existing?.hostName || existing?.venueRequest?.organizerName || "an organizer"}</b> on Atlas Major. You approved it to run at your field, so you can see everything here, but only the organizer can change it.
+          </div>
+        )}
+        {/* Read-only (venue view): one disabled fieldset greys out and locks
+            every input and button inside the steps. */}
+        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: readOnly ? 0.6 : 1 }}>
 
         {step === 0 && (<>
         <Eyebrow>Event Banner</Eyebrow>
@@ -3812,22 +3852,29 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
             </p>
           </>
         )}
-        <div className="flex gap-3">
-          <div className="flex-1">
-            <TextField label="Stop selling tickets on (optional)" value={salesCloseDate} onChange={setSalesCloseDate} type="date" />
-          </div>
+        {/* One short heading, then a Date/Time pair like the event's own
+            date and start time — a long field label wrapped to two lines
+            and knocked the two boxes out of line on phones. */}
+        <div className="flex items-baseline justify-between">
+          <div className="text-[10px] font-semibold uppercase mb-2" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Stop selling tickets (optional)</div>
           {salesCloseDate && (
-            <div className="flex-1">
-              <TextField label="At" value={salesCloseTime} onChange={setSalesCloseTime} type="time" />
-            </div>
+            <button onClick={() => setSalesCloseDate("")} className="text-[11px] font-semibold mb-2" style={{ ...body, color: T.accent }}>Clear</button>
           )}
+        </div>
+        <div className="flex gap-3">
+          <div className="flex-1 min-w-0">
+            <TextField label="Date" value={salesCloseDate} onChange={setSalesCloseDate} type="date" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <TextField label="Time" value={salesCloseTime} onChange={setSalesCloseTime} type="time" />
+          </div>
         </div>
         <p className="text-[11px] mb-3 -mt-2" style={{ ...body, color: salesCutoffIgnored ? T.alert : T.ashDim }}>
           {!salesCloseDate
-            ? "Leave blank to sell tickets until the event ends."
+            ? "Leave the date blank to sell tickets until the event ends. The time defaults to 11:59 PM."
             : salesCutoffIgnored
               ? "That's after the event ends, so it won't change anything — tickets sell until the event ends."
-              : `Sales stop ${salesCloseDate} at ${formatTimeStr(salesCloseTime || "23:59")}, local time. After that nobody can book, including walk-ups at the gate. Team tickets already bought can still be claimed.`}
+              : `Sales stop ${salesCloseDateLabel} at ${formatTimeStr(salesCloseTime || "23:59")}, local time. After that nobody can book, including walk-ups at the gate. Team tickets already bought can still be claimed.`}
         </p>
         {salesCloseDate && !salesCutoffIgnored && !isFreeEvent && hasDayOfPrice && date && salesCloseDate < date && (
           <p className="text-[11px] mb-3 -mt-1" style={{ ...body, color: T.alert }}>
@@ -4049,6 +4096,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
             ))}
           </div>
         )}
+        </fieldset>
         {error && <p className="text-[13px] mb-2" style={{ ...body, color: T.alert }}>{error}</p>}
       </div>
     </div>
@@ -4062,12 +4110,151 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         <button onClick={() => setStep(step + 1)} className="flex-1 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, background: T.accent, color: T.onAccent }}>
           Next: {EDIT_STEPS[step + 1]}
         </button>
+      ) : readOnly ? (
+        <button onClick={onBack} className="flex-1 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.line}`, color: T.ash }}>
+          Close
+        </button>
       ) : (
         <button onClick={() => handleSave(false)} disabled={saving || !canPublish} className="flex-1 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 52, borderRadius: 14, background: T.accent, color: T.onAccent, opacity: saving || !canPublish ? 0.5 : 1 }}>
           {saving ? "Saving…" : existing && !existing.draft ? "Save changes" : "Publish event"}
         </button>
       )}
     </div>
+    </div>
+  );
+}
+
+/* ---------- Venue request (2026-11-28) ---------- */
+// An organizer wants to run an Atlas Major at this owner's field. The owner
+// approves (the event goes live), declines, or suggests different dates,
+// times or a player cap, with a note. Everything goes through the
+// respondVenueRequest Cloud Function, which emails the organizer.
+const fmtReqDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? new Date(`${d}T00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "");
+function describeVenueTerms(t) {
+  if (!t) return "";
+  const dates = t.endDate ? `${fmtReqDate(t.date)} – ${fmtReqDate(t.endDate)}` : fmtReqDate(t.date);
+  const times = t.startTime ? (t.endTime ? `${formatTimeStr(t.startTime)} – ${formatTimeStr(t.endTime)}` : `starts ${formatTimeStr(t.startTime)}`) : "";
+  const cap = t.maxCapacity ? `up to ${t.maxCapacity} players` : "no player cap";
+  return [dates, times, cap].filter(Boolean).join(" · ");
+}
+function VenueRequestScreen({ ev, onBack }) {
+  const vr = ev?.venueRequest || {};
+  const [note, setNote] = useState("");
+  const [mode, setMode] = useState(null); // null | "counter" | "decline"
+  const [counter, setCounter] = useState({
+    date: vr.terms?.date || "", endDate: vr.terms?.endDate || "", startTime: vr.terms?.startTime || "", endTime: vr.terms?.endTime || "",
+    maxCapacity: vr.terms?.maxCapacity != null ? String(vr.terms.maxCapacity) : "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  if (!ev) {
+    return (
+      <div className="h-full p-5" style={flatBg}>
+        <button onClick={onBack} className="text-[13px] font-semibold" style={{ ...body, color: T.accent }}>Back</button>
+        <p className="text-[13px] mt-4" style={{ ...body, color: T.ashDim }}>This request isn't available anymore.</p>
+      </div>
+    );
+  }
+  const send = async (action) => {
+    setBusy(true);
+    setError("");
+    try {
+      await httpsCallable(functions, "respondVenueRequest")({
+        eventId: ev.id, action, note,
+        ...(action === "counter" ? { counter: { ...counter, maxCapacity: counter.maxCapacity.trim() } } : {}),
+      });
+      setDone(action === "approve" ? "Approved. The event is live for players, and the organizer has been emailed." : action === "decline" ? "Declined. The organizer has been emailed." : "Sent. The organizer can accept your changes or send a new version.");
+    } catch (err) {
+      setError(err?.message || "That didn't go through. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pending = vr.status === "pending";
+  const card = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: T.rCard };
+  const row = (k, v) => v ? (
+    <div className="flex gap-3 py-2" style={{ borderTop: `1px solid ${T.line}` }}>
+      <span className="text-[12px] flex-shrink-0" style={{ ...body, color: T.ashDim, width: 92 }}>{k}</span>
+      <span className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{v}</span>
+    </div>
+  ) : null;
+  return (
+    <div className="h-full overflow-y-auto" style={{ ...flatBg, paddingBottom: 60 }}>
+      <div className="flex items-center gap-2 px-3 pt-3">
+        <button onClick={onBack} aria-label="Back" className="flex items-center justify-center flex-shrink-0" style={{ width: 44, height: 44, borderRadius: 12, background: T.panel, border: `1px solid ${T.line}` }}>
+          <ChevronLeft size={18} color={T.ash} />
+        </button>
+        <div className="flex-1 text-center text-[15px] font-semibold" style={{ ...body, color: T.ash }}>Event request</div>
+        <div style={{ width: 44 }} />
+      </div>
+      <div className="px-5 pt-4">
+        <Eyebrow>{vr.fieldName || "Your field"}</Eyebrow>
+        <div className="text-[26px] font-bold uppercase leading-tight mb-1" style={{ ...cond, color: T.ash }}>{ev.title || "Untitled event"}</div>
+        <p className="text-[13px] mb-4" style={{ ...body, color: T.ashDim }}>
+          {vr.organizerName || "An organizer"} wants to run this Atlas Major at your field. Players can't see or book it until you approve.
+        </p>
+        <div className="px-4 pb-1 mb-4" style={card}>
+          {row("When", describeVenueTerms(vr.terms))}
+          {row("Ticket", ev.price ? displayPrice(ev.price) : "")}
+          {row("Organizer", vr.organizerName)}
+          {row("About", ev.description ? String(ev.description).slice(0, 400) + (String(ev.description).length > 400 ? "…" : "") : "")}
+        </div>
+        {(vr.history || []).filter((h) => h.note).length > 0 && (
+          <>
+            <Eyebrow>Messages</Eyebrow>
+            <div className="flex flex-col gap-2 mb-4">
+              {(vr.history || []).filter((h) => h.note).map((h, i) => (
+                <div key={i} className="p-3 text-[13px]" style={{ ...card, ...body, color: T.ash, whiteSpace: "pre-wrap" }}>
+                  <span className="block text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>{h.by === "venue" ? "You" : vr.organizerName || "Organizer"}</span>
+                  {h.note}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {vr.status === "countered" && !done && (
+          <div className="p-3 mb-4 text-[13px]" style={{ ...card, ...body, color: T.ashDim }}>
+            You suggested: <b style={{ color: T.ash }}>{describeVenueTerms(vr.counter)}</b>. Waiting on {vr.organizerName || "the organizer"} to accept it or send a new version.
+          </div>
+        )}
+        {done && <p className="text-[13px] mb-4" style={{ ...body, color: T.good }}>{done}</p>}
+        {pending && !done && (
+          <>
+            {mode === "counter" && (
+              <div className="p-3 mb-3" style={card}>
+                <Eyebrow>Suggest different terms</Eyebrow>
+                <div className="flex gap-2">
+                  <div className="flex-1 min-w-0"><TextField label="Start date" type="date" value={counter.date} onChange={(v) => setCounter({ ...counter, date: v })} /></div>
+                  <div className="flex-1 min-w-0"><TextField label="End date" type="date" value={counter.endDate} onChange={(v) => setCounter({ ...counter, endDate: v })} /></div>
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex-1 min-w-0"><TextField label="Start time" type="time" value={counter.startTime} onChange={(v) => setCounter({ ...counter, startTime: v })} /></div>
+                  <div className="flex-1 min-w-0"><TextField label="End time" type="time" value={counter.endTime} onChange={(v) => setCounter({ ...counter, endTime: v })} /></div>
+                </div>
+                <TextField label="Player cap (blank = none)" type="number" value={counter.maxCapacity} onChange={(v) => setCounter({ ...counter, maxCapacity: v })} />
+              </div>
+            )}
+            <TextField label={mode === "decline" ? "Why? (sent to the organizer)" : "Note to the organizer (optional)"} rows={3} value={note} onChange={setNote} placeholder={mode === "counter" ? "e.g. We have a league that weekend. The following Saturday works." : ""} />
+            {error && <p className="text-[12px] mb-2" style={{ ...body, color: T.alert }}>{error}</p>}
+            {mode === null && (
+              <div className="flex flex-col gap-2">
+                <button onClick={() => send("approve")} disabled={busy} className="w-full text-[14px] font-semibold" style={{ ...body, minHeight: 52, borderRadius: 14, background: T.accent, color: T.onAccent, opacity: busy ? 0.5 : 1 }}>{busy ? "…" : "Approve"}</button>
+                <button onClick={() => setMode("counter")} disabled={busy} className="w-full text-[14px] font-semibold" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.line}`, color: T.ash }}>Suggest changes</button>
+                <button onClick={() => setMode("decline")} disabled={busy} className="w-full text-[14px] font-semibold" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.alert}`, color: T.alert }}>Decline</button>
+              </div>
+            )}
+            {mode && (
+              <div className="flex gap-2">
+                <button onClick={() => { setMode(null); setError(""); }} disabled={busy} className="px-5 text-[14px] font-semibold" style={{ ...body, minHeight: 52, borderRadius: 14, border: `1px solid ${T.line}`, color: T.ash }}>Back</button>
+                <button onClick={() => send(mode)} disabled={busy} className="flex-1 text-[14px] font-semibold" style={{ ...body, minHeight: 52, borderRadius: 14, background: mode === "decline" ? T.alert : T.accent, color: T.onAccent, opacity: busy ? 0.5 : 1 }}>
+                  {busy ? "…" : mode === "decline" ? "Decline request" : "Send suggestion"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -5457,6 +5644,9 @@ function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartN
       return list;
     }
     if (ev.draft) list.push({ key: "publish", label: "Publish", icon: Check, run: () => setConfirmPublish(ev) });
+    // Unpublish (2026-11-28): back to a draft, hidden from players. Only
+    // before anyone books — after that, Cancel event is the way out.
+    if (!ev.draft && !ev.canceled && (ev.bookedCount || 0) === 0) list.push({ key: "unpublish", label: "Unpublish", icon: RotateCcw, run: () => updateEvent(ev.id, { draft: true }) });
     if (ev.canceled) list.push({ key: "reactivate", label: "Reactivate", icon: RotateCcw, run: () => updateEvent(ev.id, { canceled: false, canceledAt: null }) });
     if (!ev.draft && !ev.canceled) list.push({ key: "cancel", label: "Cancel event", icon: Ban, danger: true, run: () => { setConfirmCancel(ev); setExpirationDays(profile?.voucherExpirationDays || 365); } });
     list.push({ key: "delete", label: "Delete", icon: Trash2, danger: true, run: () => setConfirmDelete(ev) });
@@ -7898,6 +8088,9 @@ export default function App() {
 
   const activeField = myFields.find((f) => f.id === activeFieldId) || allFields.find((f) => f.id === activeFieldId);
   const myFieldIds = myFields.map((f) => f.id);
+  const { requests: venueRequests, hosted: hostedEvents } = useVenueHosting(myFieldIds, user?.uid);
+  const [venueRequestId, setVenueRequestId] = useState(null);
+  const [editReadOnly, setEditReadOnly] = useState(false);
   // Field events only. Organizer (Major, hostOwnerId) events live in the
   // Atlas Major app since 2026-11-27 — no host uid passed here.
   const { events: allMyEvents, eventsLoading: allMyEventsLoading } = useOwnerEvents(myFieldIds, null);
@@ -7958,7 +8151,9 @@ export default function App() {
   const openField = (fieldId) => { setActiveFieldId(fieldId); setOverlay("field"); };
   const openClaim = () => setOverlay("claim");
   // `field` is null for organizer (Major) events, which have no claimed field.
-  const openEventEdit = (field, ev) => { setActiveFieldId(field ? field.id : null); setEditingEvent(ev || null); setNewEventVenue(false); setOverlay("eventEdit"); };
+  const openEventEdit = (field, ev) => { setActiveFieldId(field ? field.id : null); setEditingEvent(ev || null); setNewEventVenue(false); setEditReadOnly(false); setOverlay("eventEdit"); };
+  // An organizer's Major at this owner's field: the editor, greyed out.
+  const openHostedEvent = (ev) => { setActiveFieldId(null); setEditingEvent(ev); setNewEventVenue(false); setEditReadOnly(true); setOverlay("eventEdit"); };
   const openVenueEventEdit = () => { setActiveFieldId(null); setEditingEvent(null); setNewEventVenue(true); setOverlay("eventEdit"); };
   const openEventOverview = (field, ev) => { setActiveFieldId(field ? field.id : null); setEditingEvent(ev); setOverlay("eventOverview"); };
   // One entry point for every "create event" button.
@@ -8128,6 +8323,9 @@ export default function App() {
         allMyEvents={allMyEvents}
       />
     );
+  } else if (overlay === "venueRequest" && venueRequestId) {
+    const vrEvent = venueRequests.find((e) => e.id === venueRequestId) || hostedEvents.find((e) => e.id === venueRequestId);
+    content = <VenueRequestScreen ev={vrEvent} onBack={closeOverlay} />;
   } else if (overlay === "eventEdit" && (activeField || (editingEvent ? editingEvent.isMajor : newEventVenue))) {
     const venueMode = editingEvent ? !!editingEvent.isMajor : newEventVenue;
     content = (
@@ -8139,6 +8337,7 @@ export default function App() {
         defaultHostName={(allMyEvents || []).find((e) => e.isMajor && e.hostName)?.hostName || profile.name || ""}
         payoutsEnabled={!!profile.payoutsEnabled}
         existing={editingEvent}
+        readOnly={editReadOnly}
         onBack={closeOverlay}
         createEvent={createEvent}
         createMajorEvent={createMajorEvent}
@@ -8242,6 +8441,10 @@ export default function App() {
           onOpenCheckIn={openCheckInFor}
           onOpenAnalytics={() => setActiveTab("analytics")}
           onOpenEvent={(ev) => openEventOverview(ev.isMajor ? null : (myFields.find((f) => f.id === ev.fieldId) || myFields[0]), ev)}
+          venueRequests={venueRequests}
+          hostedEvents={hostedEvents}
+          onOpenVenueRequest={(ev) => { setVenueRequestId(ev.id); setOverlay("venueRequest"); }}
+          onOpenHostedEvent={openHostedEvent}
           onLogout={handleLogout}
         />
       );
