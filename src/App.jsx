@@ -8692,7 +8692,7 @@ export default function App() {
       />
     );
   } else if (staffOnly && staffGrants.some((g) => g.agreementVersion !== STAFF_AGREEMENT_VERSION)) {
-    content = <LegalAgreementScreen key="staff" kind="staff" staffFieldNames={[...new Set(staffGrants.map((g) => g.fieldName).filter(Boolean))]} onAccept={() => acceptStaffAgreement(staffGrants)} />;
+    content = <LegalAgreementScreen key="staff" kind="staff" staffFieldNames={[...new Set(staffGrants.map((g) => g.crewName || g.fieldName).filter(Boolean))]} onAccept={() => acceptStaffAgreement(staffGrants)} />;
   } else if (staffOnly) {
     if (overlay === "checkIn" && rosterEvent) {
       content = <CheckInScreen event={rosterEvent} onBack={() => setOverlay("roster")} />;
