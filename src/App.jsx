@@ -418,8 +418,10 @@ function PrimaryButton({ children, onClick, disabled, tone = "ash" }) {
 }
 
 /* ---------- Auth ---------- */
-function LoginScreen({ signIn, signUp, sendPasswordReset }) {
-  const [mode, setMode] = useState("signin"); // "signin" | "signup" | "reset"
+function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requestSignInCode, signInWithCode }) {
+  const [mode, setMode] = useState("signin"); // "signin" | "signup" | "reset" | "code"
+  const [code, setCode] = useState("");
+  const [codeNotice, setCodeNotice] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -436,9 +438,41 @@ function LoginScreen({ signIn, signUp, sendPasswordReset }) {
     return "Something went wrong — try again.";
   };
 
+  const handleGoogle = async () => {
+    setError("");
+    setBusy(true);
+    try { await signInWithGoogle(); }
+    catch (err) {
+      if (err?.code !== "auth/popup-closed-by-user" && err?.code !== "auth/cancelled-popup-request") {
+        setError(err?.code === "auth/popup-blocked" ? "Your browser blocked the Google window. Allow pop-ups for this site and try again." : "Couldn't sign in with Google — try again.");
+      }
+    } finally { setBusy(false); }
+  };
+
+  const sendCode = async () => {
+    setError(""); setCodeNotice("");
+    const addr = email.trim();
+    if (!addr) { setError("Enter your email first."); return; }
+    setBusy(true);
+    try {
+      const r = await requestSignInCode(addr);
+      setCodeNotice(r?.throttled ? `A code went to ${addr} under a minute ago. Check your inbox and spam.` : `We emailed a 6-digit code to ${addr}. It works for 15 minutes.`);
+    } catch (err) {
+      setError(err?.code === "functions/invalid-argument" ? "That doesn't look like a valid email address." : err?.code === "functions/resource-exhausted" ? err.message : "Couldn't send a code — try again in a minute.");
+    } finally { setBusy(false); }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    if (mode === "code") {
+      if (!email.trim() || code.replace(/\D/g, "").length !== 6) { setError("Enter your email and the 6-digit code."); return; }
+      setBusy(true);
+      try { await signInWithCode(email, code.replace(/\D/g, "")); }
+      catch (err) { setError(err?.code === "functions/permission-denied" || err?.code === "functions/invalid-argument" ? err.message : err?.message && String(err.code || "").startsWith("functions/") ? err.message : "Couldn't sign you in — try again."); }
+      finally { setBusy(false); }
+      return;
+    }
     if (mode === "reset") {
       const addr = email.trim();
       if (!addr) { setError("Enter the email you use for Atlas."); return; }
@@ -477,6 +511,12 @@ function LoginScreen({ signIn, signUp, sendPasswordReset }) {
         <span className="text-lg font-semibold" style={{ ...display, color: T.ash, letterSpacing: "0.1em" }}>ATLAS FOR HOSTS</span>
       </div>
 
+      {mode === "code" && (
+        <>
+          <h1 className="text-[21px] font-semibold mb-2" style={{ ...display, color: T.ash }}>Sign in with a code</h1>
+          <p className="text-[13px] leading-relaxed mb-5" style={{ ...body, color: T.ashDim }}>No password needed. Use the code from your crew invite, or have us email you one.</p>
+        </>
+      )}
       {mode === "reset" && (
         <>
           <h1 className="text-[21px] font-semibold mb-2" style={{ ...display, color: T.ash }}>Reset your password</h1>
@@ -508,8 +548,17 @@ function LoginScreen({ signIn, signUp, sendPasswordReset }) {
           <TextField label="Your Name" value={name} onChange={setName} placeholder="Full name" />
         )}
         <TextField label="Email" value={email} onChange={setEmail} placeholder="you@yourfield.com" type="email" />
-        {mode !== "reset" && (
+        {mode !== "reset" && mode !== "code" && (
           <TextField label="Password" value={password} onChange={setPassword} placeholder="••••••••" type="password" />
+        )}
+        {mode === "code" && (
+          <>
+            <TextField label="6-digit code" value={code} onChange={(v) => setCode(v.replace(/[^0-9]/g, "").slice(0, 6))} placeholder="123456" />
+            <div className="flex justify-end -mt-1 mb-2">
+              <button type="button" onClick={sendCode} disabled={busy} className="text-[12px] font-medium" style={{ ...body, color: T.accent }}>Email me a code</button>
+            </div>
+            {codeNotice && <p className="text-[12px] mb-3" style={{ ...body, color: T.good }}>{codeNotice}</p>}
+          </>
         )}
         {mode === "signin" && (
           <div className="flex justify-end -mt-1 mb-2">
@@ -532,15 +581,31 @@ function LoginScreen({ signIn, signUp, sendPasswordReset }) {
         >
           {busy ? "Please wait…" : mode === "signup" ? "Create Account" : mode === "reset" ? "Send Reset Link" : "Sign In"} <ArrowRight size={16} />
         </button>
+        {(mode === "signin" || mode === "signup") && (
+          <>
+            <div className="flex items-center gap-3 my-4">
+              <div className="flex-1" style={{ height: 1, background: T.line }} />
+              <span className="text-[11px]" style={{ ...body, color: T.ashFaint }}>or</span>
+              <div className="flex-1" style={{ height: 1, background: T.line }} />
+            </div>
+            <button type="button" onClick={handleGoogle} disabled={busy} className="w-full py-3 font-semibold text-[14px] flex items-center justify-center gap-2 mb-2 transition-transform duration-100 active:scale-[0.98]" style={{ ...body, background: T.panel, color: T.ash, border: `1px solid ${T.line}`, borderRadius: T.rPill, opacity: busy ? 0.6 : 1 }}>
+              <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+              Continue with Google
+            </button>
+            <button type="button" onClick={() => { setMode("code"); setError(""); setCodeNotice(""); }} disabled={busy} className="w-full py-3 font-semibold text-[14px] flex items-center justify-center gap-2 transition-transform duration-100 active:scale-[0.98]" style={{ ...body, background: "transparent", color: T.ash, border: `1px solid ${T.line}`, borderRadius: T.rPill }}>
+              Sign in with a code
+            </button>
+          </>
+        )}
       </form>
       )}
 
       <button
-        onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); setResetSentTo(""); }}
+        onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); setResetSentTo(""); setCodeNotice(""); }}
         className="text-center text-[13px] mt-4 transition-transform duration-100 active:scale-95"
         style={{ ...body, color: T.accent }}
       >
-        {mode === "reset" ? "Back to sign in" : mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
+        {mode === "reset" || mode === "code" ? "Back to sign in" : mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
       </button>
     </div>
   );
@@ -8474,7 +8539,7 @@ export default function App() {
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
-  const { user, profile, authLoading, signUp, signIn, sendPasswordReset, signOut, updateOwnerName, acceptTerms, changePassword, deleteAccount } = useOwnerAuth();
+  const { user, profile, authLoading, signUp, signIn, sendPasswordReset, signInWithGoogle, requestSignInCode, signInWithCode, signOut, updateOwnerName, acceptTerms, changePassword, deleteAccount } = useOwnerAuth();
 
   // App-level, not scoped to any one screen — a real gap in the earlier
   // version: mobile Safari can silently reload a backgrounded tab to free
@@ -8675,7 +8740,7 @@ export default function App() {
   let showNav = false;
 
   if (!user) {
-    content = <LoginScreen signIn={signIn} signUp={signUp} sendPasswordReset={sendPasswordReset} />;
+    content = <LoginScreen signIn={signIn} signUp={signUp} sendPasswordReset={sendPasswordReset} signInWithGoogle={signInWithGoogle} requestSignInCode={requestSignInCode} signInWithCode={signInWithCode} />;
   } else if (!profile) {
     content = <LoadingScreen />;
   } else if (noOwnerFootprint && (staffGrantsLoading || !staffCheckDone || myFieldsLoading || pendingLoading || staffWaitingForGrants)) {
