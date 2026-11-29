@@ -422,6 +422,7 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
   const [mode, setMode] = useState("signin"); // "signin" | "signup" | "reset" | "code"
   const [code, setCode] = useState("");
   const [codeNotice, setCodeNotice] = useState("");
+  const [codeStep, setCodeStep] = useState("email"); // "email" | "code"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -457,6 +458,7 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
     try {
       const r = await requestSignInCode(addr);
       setCodeNotice(r?.throttled ? `A code went to ${addr} under a minute ago. Check your inbox and spam.` : `We emailed a 6-digit code to ${addr}. It works for 15 minutes.`);
+      setCodeStep("code");
     } catch (err) {
       setError(err?.code === "functions/invalid-argument" ? "That doesn't look like a valid email address." : err?.code === "functions/resource-exhausted" ? err.message : "Couldn't send a code — try again in a minute.");
     } finally { setBusy(false); }
@@ -465,6 +467,10 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    if (mode === "code" && codeStep === "email") {
+      await sendCode();
+      return;
+    }
     if (mode === "code") {
       if (!email.trim() || code.replace(/\D/g, "").length !== 6) { setError("Enter your email and the 6-digit code."); return; }
       setBusy(true);
@@ -514,7 +520,9 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
       {mode === "code" && (
         <>
           <h1 className="text-[21px] font-semibold mb-2" style={{ ...display, color: T.ash }}>Sign in with a code</h1>
-          <p className="text-[13px] leading-relaxed mb-5" style={{ ...body, color: T.ashDim }}>No password needed. Use the code from your crew invite, or have us email you one.</p>
+          <p className="text-[13px] leading-relaxed mb-5" style={{ ...body, color: T.ashDim }}>
+            {codeStep === "email" ? "No password needed. Enter your email and we'll send you a 6-digit code." : "Enter the 6-digit code from your email. Crew invites include one too."}
+          </p>
         </>
       )}
       {mode === "reset" && (
@@ -551,12 +559,9 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
         {mode !== "reset" && mode !== "code" && (
           <TextField label="Password" value={password} onChange={setPassword} placeholder="••••••••" type="password" />
         )}
-        {mode === "code" && (
+        {mode === "code" && codeStep === "code" && (
           <>
             <TextField label="6-digit code" value={code} onChange={(v) => setCode(v.replace(/[^0-9]/g, "").slice(0, 6))} placeholder="123456" />
-            <div className="flex justify-end -mt-1 mb-2">
-              <button type="button" onClick={sendCode} disabled={busy} className="text-[12px] font-medium" style={{ ...body, color: T.accent }}>Email me a code</button>
-            </div>
             {codeNotice && <p className="text-[12px] mb-3" style={{ ...body, color: T.good }}>{codeNotice}</p>}
           </>
         )}
@@ -579,8 +584,19 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
           className="w-full py-3.5 font-semibold text-[14px] flex items-center justify-center gap-2 mt-2 transition-transform duration-100 active:scale-[0.98]"
           style={{ ...display, background: T.ash, color: T.onAsh, borderRadius: T.rPill, boxShadow: T.shadowMd, opacity: busy ? 0.6 : 1 }}
         >
-          {busy ? "Please wait…" : mode === "signup" ? "Create Account" : mode === "reset" ? "Send Reset Link" : "Sign In"} <ArrowRight size={16} />
+          {busy ? "Please wait…" : mode === "signup" ? "Create Account" : mode === "reset" ? "Send Reset Link" : mode === "code" && codeStep === "email" ? "Email Me a Code" : "Sign In"} <ArrowRight size={16} />
         </button>
+        {mode === "code" && (
+          <button
+            type="button"
+            onClick={() => { setError(""); if (codeStep === "email") { setCodeStep("code"); setCodeNotice(""); } else { sendCode(); } }}
+            disabled={busy}
+            className="w-full py-3 mt-3 font-semibold text-[14px] transition-transform duration-100 active:scale-[0.98]"
+            style={{ ...body, background: "transparent", color: T.ash, border: `1px solid ${T.line}`, borderRadius: T.rPill, opacity: busy ? 0.6 : 1 }}
+          >
+            {codeStep === "email" ? "I already have a code" : "Send a new code"}
+          </button>
+        )}
         {(mode === "signin" || mode === "signup") && (
           <>
             <div className="flex items-center gap-3 my-4">
@@ -592,7 +608,7 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
               <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
               Continue with Google
             </button>
-            <button type="button" onClick={() => { setMode("code"); setError(""); setCodeNotice(""); }} disabled={busy} className="w-full py-3 font-semibold text-[14px] flex items-center justify-center gap-2 transition-transform duration-100 active:scale-[0.98]" style={{ ...body, background: "transparent", color: T.ash, border: `1px solid ${T.line}`, borderRadius: T.rPill }}>
+            <button type="button" onClick={() => { setMode("code"); setCodeStep("email"); setError(""); setCodeNotice(""); }} disabled={busy} className="w-full py-3 font-semibold text-[14px] flex items-center justify-center gap-2 transition-transform duration-100 active:scale-[0.98]" style={{ ...body, background: "transparent", color: T.ash, border: `1px solid ${T.line}`, borderRadius: T.rPill }}>
               Sign in with a code
             </button>
           </>
@@ -4533,8 +4549,8 @@ function LegalAgreementScreen({ onAccept, kind = "field", staffFieldNames = [] }
       </div>
       <div className="px-6 pt-3 pb-6" style={{ borderTop: `1px solid ${T.line}`, background: T.void }}>
         <button onClick={() => setChecked(!checked)} className="w-full flex items-center gap-2 mb-3 text-left transition-transform duration-100 active:scale-[0.98]">
-          <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center" style={{ border: `1.5px solid ${checked ? T.ash : T.line}`, background: checked ? T.ash : "transparent", borderRadius: 4 }}>
-            {checked && <Check size={13} color="#fff" strokeWidth={3} />}
+          <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center" style={{ border: `1.5px solid ${checked ? T.accent : T.ashFaint}`, background: checked ? T.accent : "transparent", borderRadius: 4 }}>
+            {checked && <Check size={13} color={T.onAccent} strokeWidth={3} />}
           </div>
           <span className="text-[12px]" style={{ ...body, color: T.ashDim }}>{isStaffKind ? "I've read and agree to the Atlas Staff Agreement." : "I've read and agree to the Terms of Use, Privacy Policy, and EULA."}</span>
         </button>
