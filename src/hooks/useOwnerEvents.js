@@ -232,7 +232,7 @@ export function useAfterActionCandidate(events) {
           reservedCount += 1;
           if (b.checkedIn) checkedInCount += 1;
           if (b.paid && typeof b.amountPaidCents === "number") {
-            revenueCents += b.amountPaidCents - (typeof b.bookingFeeCents === "number" ? b.bookingFeeCents : 0);
+            revenueCents += b.amountPaidCents - (typeof b.bookingFeeCents === "number" ? b.bookingFeeCents : 0) - (typeof b.skinCents === "number" ? b.skinCents : 0);
           }
         });
         setBanner({ event: candidate, reservedCount, checkedInCount, revenueCents });

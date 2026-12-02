@@ -18,6 +18,7 @@ import { useVoucherGifts, searchPlayersForGift, giftFreeEntry, dateInputFromToda
 import { db, storage, functions, auth } from "./lib/firebase";
 import { FIELD_RULE_TYPES, MAX_ACTIVE_FIELD_PATCHES, describeRules, loadFieldCheckins, loadHolders, patchProgressRows, patchDocRef } from "./patchProgress";
 import { httpsCallable } from "firebase/functions";
+import AnalyticsSuite from "./AnalyticsSuite";
 import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 
@@ -106,6 +107,9 @@ const body = { fontFamily: "'Inter', sans-serif" };
 const mono = { fontFamily: "'JetBrains Mono', monospace", fontVariantNumeric: "tabular-nums" };
 // A getter, so it follows the current palette (see applyPalette).
 const flatBg = { get background() { return T.void; } };
+// Design tokens handed to the shared AnalyticsSuite.jsx (T is mutated in
+// place by applyPalette, so this stays current in daylight mode too).
+const ANALYTICS_UI = { T, body, mono, display, cond };
 
 function localDateStr(d = new Date()) {
   const year = d.getFullYear();
@@ -141,7 +145,7 @@ function isReviewWindow() {
 // (any booking after that), using the owner's FULL booking history —
 // never just the target year — since whether someone's a repeat player
 // depends on their whole history with this owner, not just what happened
-// this year. A standalone function rather than reusing AnalyticsScreen's
+// this year. A standalone function rather than reusing the Analytics screen's
 // inline returningStats logic: that logic already shipped and is
 // verified, and duplicating this one small piece of it here avoids any
 // risk of touching it. Returns a new array (original order) with each
@@ -642,7 +646,7 @@ function formatMoney(cents) {
 function paidTakeCents(bookings) {
   return (bookings || []).reduce((sum, b) => {
     if (!b.paid || typeof b.amountPaidCents !== "number") return sum;
-    return sum + (b.amountPaidCents - (typeof b.bookingFeeCents === "number" ? b.bookingFeeCents : 0));
+    return sum + (b.amountPaidCents - (typeof b.bookingFeeCents === "number" ? b.bookingFeeCents : 0) - (typeof b.skinCents === "number" ? b.skinCents : 0));
   }, 0);
 }
 
@@ -2931,7 +2935,7 @@ function SelectionTally({ event, bookings }) {
   );
 }
 
-function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, allMyEvents, onOpenStaff }) {
+function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, allMyEvents, onOpenStaff, onOpenAnalytics }) {
   // Local date, not UTC: in Michigan the UTC date rolls over at 7-8 PM, which
   // used to flip an event to "past" on the evening of its own day.
   const today = localDateStr();
@@ -2954,7 +2958,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
     const checkedInCount = aarBookings.filter((b) => b.checkedIn).length;
     const revenueCents = aarBookings.reduce((sum, b) => {
       if (!b.paid || typeof b.amountPaidCents !== "number") return sum;
-      return sum + (b.amountPaidCents - (typeof b.bookingFeeCents === "number" ? b.bookingFeeCents : 0));
+      return sum + (b.amountPaidCents - (typeof b.bookingFeeCents === "number" ? b.bookingFeeCents : 0) - (typeof b.skinCents === "number" ? b.skinCents : 0));
     }, 0);
     const rentalCounts = {};
     aarBookings.forEach((b) => {
@@ -3039,6 +3043,12 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
             <StatTile label="Interested" value={ev.interestCount || 0} />
           )}
         </div>
+        {onOpenAnalytics && !ev.draft && !ev.deleted && (
+          <button onClick={() => onOpenAnalytics(ev)} className="w-full mt-2 p-3 flex items-center justify-between text-left transition-transform duration-100 active:scale-[0.99]" style={{ background: T.panel, borderRadius: T.rCard, border: `1px solid ${T.line}` }}>
+            <span className="flex items-center gap-2 text-[13px] font-semibold" style={{ ...body, color: T.ash }}><TrendingUp size={15} color={T.ashDim} /> Analytics</span>
+            <span className="flex items-center gap-1 text-[12px]" style={{ ...body, color: T.ashDim }}>Sales, views, check-ins <ChevronRight size={14} color={T.ashFaint} /></span>
+          </button>
+        )}
         {onOpenStaff && !ev.deleted && !ev.canceled && (
           <button onClick={() => onOpenStaff(ev)} className="w-full mt-2 p-3 flex items-center justify-between text-left transition-transform duration-100 active:scale-[0.99]" style={{ background: T.panel, borderRadius: T.rCard, border: `1px solid ${T.line}` }}>
             <span className="flex items-center gap-2 text-[13px] font-semibold" style={{ ...body, color: T.ash }}><Users size={15} color={T.ashDim} /> Crew</span>
@@ -6180,313 +6190,6 @@ function RosterHubScreen({ events, eventsLoading, onOpenRoster, onOpenCheckIn })
   );
 }
 
-function TrendBarChart({ buckets, formatValue = (v) => `$${(v / 100).toFixed(0)}`, ariaLabel = "Trend" }) {
-  // Small hand-rolled inline SVG bar chart — no charting dependency in
-  // this project, and a handful of monthly bars doesn't need one. Thin
-  // bars, 4px rounded top corners (the "data end"), flush square bottom
-  // anchored to the baseline, direct value + month labels since there
-  // are never more than 6 bars — no legend needed for a single series.
-  // Generic over `formatValue` so the same chart shape serves both a
-  // dollar series (revenue) and a plain-count series (reservations)
-  // without duplicating this SVG for the second one.
-  const W = 320, H = 118, padTop = 18, baseline = 88;
-  const maxValue = Math.max(1, ...buckets.map((b) => b.value));
-  const slotW = W / buckets.length;
-  const barW = Math.min(40, slotW * 0.55);
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={ariaLabel}>
-      <line x1={0} y1={baseline} x2={W} y2={baseline} stroke={T.line} strokeWidth={1} />
-      {buckets.map((b, i) => {
-        const barH = Math.max(3, (b.value / maxValue) * (baseline - padTop));
-        const x = i * slotW + (slotW - barW) / 2;
-        const y = baseline - barH;
-        return (
-          <g key={b.label + i}>
-            <rect x={x} y={y} width={barW} height={barH} rx={4} ry={4} fill={T.accent} />
-            {barH > 6 && <rect x={x} y={baseline - 4} width={barW} height={4} fill={T.accent} />}
-            <text x={x + barW / 2} y={y - 4} textAnchor="middle" style={{ ...mono, fontSize: 9, fill: T.ashDim }}>
-              {formatValue(b.value)}
-            </text>
-            <text x={x + barW / 2} y={baseline + 14} textAnchor="middle" style={{ ...body, fontSize: 9, fill: T.ashFaint }}>
-              {b.label}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-// Thin wrapper kept so the existing revenue call site (buckets shaped as
-// {label, cents}) needs no changes at all — this just adapts to
-// TrendBarChart's generic {label, value} shape.
-function RevenueBarChart({ buckets }) {
-  return (
-    <TrendBarChart
-      buckets={buckets.map((b) => ({ label: b.label, value: b.cents }))}
-      formatValue={(v) => `$${(v / 100).toFixed(0)}`}
-      ariaLabel="Revenue by month"
-    />
-  );
-}
-
-/* ---------- Analytics (top-level tab, real numbers only) ---------- */
-function AnalyticsScreen({ events, eventsLoading, totalSignatures, activityLoading, myFields }) {
-  const published = events.filter((e) => !e.draft && !e.deleted);
-  const totalInterest = published.reduce((sum, e) => sum + (e.interestCount || 0), 0);
-  const totalBooked = published.reduce((sum, e) => sum + (e.bookedCount || 0), 0);
-  const topEvents = [...published].filter((e) => e.interestCount > 0).sort((a, b) => (b.interestCount || 0) - (a.interestCount || 0)).slice(0, 5);
-  const { records, financialsLoading } = useOwnerFinancials(published);
-
-  const today = localDateStr();
-  const totalNetCents = records.reduce((sum, r) => sum + r.netCents, 0);
-  const pastNetCents = records.filter((r) => (r.eventDate || "") < today).reduce((sum, r) => sum + r.netCents, 0);
-  const upcomingNetCents = totalNetCents - pastNetCents;
-
-  // Revenue by month, bucketed on bookedAt (when the money actually came
-  // in, not when the event happens) — last 6 months present in the data,
-  // oldest first so the chart reads left-to-right chronologically.
-  const monthBuckets = (() => {
-    const byMonth = {};
-    records.forEach((r) => {
-      if (!r.bookedAt?.toDate) return;
-      const key = localDateStr(r.bookedAt.toDate()).slice(0, 7); // YYYY-MM
-      byMonth[key] = (byMonth[key] || 0) + r.netCents;
-    });
-    return Object.keys(byMonth).sort().slice(-6).map((key) => ({
-      label: new Date(`${key}-01T00:00:00`).toLocaleDateString(undefined, { month: "short" }),
-      cents: byMonth[key],
-    }));
-  })();
-
-  // Revenue by event — ranked by actual dollars, not interest/signups
-  // (the existing "Most Interest" list below is signups, not money).
-  const eventRevenue = (() => {
-    const byEvent = {};
-    records.forEach((r) => {
-      if (!byEvent[r.eventId]) byEvent[r.eventId] = { id: r.eventId, title: r.eventTitle, cents: 0 };
-      byEvent[r.eventId].cents += r.netCents;
-    });
-    return Object.values(byEvent).sort((a, b) => b.cents - a.cents).slice(0, 5);
-  })();
-
-  // Revenue by field — only meaningful once an owner runs more than one,
-  // since Atlas Standard now allows unlimited fields per account.
-  const fieldRevenue = (() => {
-    const byField = {};
-    records.forEach((r) => {
-      // Organizer events have no field (fieldId null), and their fieldName is
-      // a per-event venue — group them together rather than as "Unknown".
-      const key = r.fieldId || "other-venues";
-      if (!byField[key]) byField[key] = { id: key, name: r.fieldId ? (r.fieldName || "Unknown field") : "Other venues", cents: 0 };
-      byField[key].cents += r.netCents;
-    });
-    return Object.values(byField).sort((a, b) => b.cents - a.cents);
-  })();
-
-  // Player-engagement metrics — reservations over time, check-in rate,
-  // a real interest-to-booking conversion, and new-vs-returning players.
-  // All four read from useOwnerReservationStats, not useOwnerFinancials,
-  // since they need every booking (paid and free) plus uid, neither of
-  // which that hook exposes (see its own comment for why it stays that
-  // way rather than being extended).
-  const { reservationBookings, reservationInterested, reservationStatsLoading } = useOwnerReservationStats(published);
-
-  // Reservations over time — every booking (paid or free), bucketed by
-  // when it was actually made (bookedAt), same last-6-months shape as
-  // the revenue chart above so the two read the same way side by side.
-  const reservationMonthBuckets = (() => {
-    const byMonth = {};
-    reservationBookings.forEach((b) => {
-      if (!b.bookedAt?.toDate) return;
-      const key = localDateStr(b.bookedAt.toDate()).slice(0, 7);
-      byMonth[key] = (byMonth[key] || 0) + 1;
-    });
-    return Object.keys(byMonth).sort().slice(-6).map((key) => ({
-      label: new Date(`${key}-01T00:00:00`).toLocaleDateString(undefined, { month: "short" }),
-      value: byMonth[key],
-    }));
-  })();
-
-  // Check-in / no-show rate — restricted to events whose date has already
-  // passed. An upcoming event's bookings haven't had the chance to check
-  // in yet; counting them would drag the rate down for no real reason.
-  const pastReservationBookings = reservationBookings.filter((b) => (b.eventDate || "") < today);
-  const checkedInCount = pastReservationBookings.filter((b) => b.checkedIn).length;
-  const checkInRate = pastReservationBookings.length > 0 ? (checkedInCount / pastReservationBookings.length) * 100 : null;
-
-  // Interest-to-booking conversion — a real uid-set intersection between
-  // who favorited an event and who actually booked it, not
-  // bookedCount/interestCount (two counters that are independent of each
-  // other — favoriting was never a required step before booking, so that
-  // ratio isn't a meaningful conversion rate and can run over 100%).
-  const conversionStats = (() => {
-    const bookedUidsByEvent = {};
-    reservationBookings.forEach((b) => {
-      (bookedUidsByEvent[b.eventId] || (bookedUidsByEvent[b.eventId] = new Set())).add(b.uid);
-    });
-    let interestedTotal = 0, convertedTotal = 0;
-    reservationInterested.forEach((i) => {
-      interestedTotal += 1;
-      if (bookedUidsByEvent[i.eventId]?.has(i.uid)) convertedTotal += 1;
-    });
-    return { interestedTotal, rate: interestedTotal > 0 ? (convertedTotal / interestedTotal) * 100 : null };
-  })();
-
-  // New vs. returning players — a player's first-ever booking with this
-  // owner (earliest bookedAt, across every field they run) counts as
-  // "new," every booking after that as "returning." This is a per-booking
-  // rate, not a per-player one — a player with 5 bookings contributes 1
-  // new + 4 returning — which is the trade-off worth flagging: it weighs
-  // toward whoever books most often, rather than answering "what fraction
-  // of my distinct players have I seen twice."
-  const returningStats = (() => {
-    const byUid = {};
-    reservationBookings.forEach((b) => {
-      if (!b.bookedAt?.toDate) return;
-      (byUid[b.uid] || (byUid[b.uid] = [])).push(b);
-    });
-    let newCount = 0, returningCount = 0;
-    Object.values(byUid).forEach((list) => {
-      const sorted = [...list].sort((a, b) => a.bookedAt.toDate() - b.bookedAt.toDate());
-      sorted.forEach((_, i) => (i === 0 ? newCount++ : returningCount++));
-    });
-    const total = newCount + returningCount;
-    return { total, returningRate: total > 0 ? (returningCount / total) * 100 : null };
-  })();
-
-  const exportFinancialsCsv = () => downloadCsv(
-    "Atlas Financials.csv",
-    ["Event", "Field", "Event Date", "Booked At", "Amount Paid", "Atlas Fee", "Net"],
-    records.map((r) => [
-      r.eventTitle,
-      r.fieldName || "",
-      r.eventDate || "",
-      r.bookedAt?.toDate ? r.bookedAt.toDate().toLocaleString() : "",
-      `$${(r.amountPaidCents / 100).toFixed(2)}`,
-      `$${(r.bookingFeeCents / 100).toFixed(2)}`,
-      `$${(r.netCents / 100).toFixed(2)}`,
-    ])
-  );
-
-  return (
-    <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
-      <div className="px-6 pt-6 pb-4">
-        <div className="text-[34px] font-bold uppercase leading-none" style={{ ...cond, color: T.ash }}>Analytics</div>
-        <p className="text-[12px]" style={{ ...body, color: T.ashDim }}>Real numbers only — no ratings yet, since reviews don't exist.</p>
-      </div>
-
-      <div className="px-6">
-        {!financialsLoading && records.length > 0 && (
-          <div className="p-4 mb-5" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="flex items-center justify-between mb-1">
-              <div className="flex items-center gap-1.5">
-                <TrendingUp size={13} color={T.ashFaint} />
-                <span className="text-[10px] font-semibold uppercase" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Ticket Revenue (Real, Paid Bookings)</span>
-              </div>
-              <button onClick={exportFinancialsCsv} className="text-[11px] font-semibold transition-transform duration-100 active:scale-95" style={{ ...body, color: T.accent }}>Export CSV</button>
-            </div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.accent }}>${(totalNetCents / 100).toFixed(2)}</div>
-            <div className="text-[9px] mt-0.5" style={{ ...body, color: T.ashFaint }}>${(pastNetCents / 100).toFixed(2)} already earned · ${(upcomingNetCents / 100).toFixed(2)} collected for upcoming events — your share after Atlas's booking fee, already sent to your connected Stripe account</div>
-            {monthBuckets.length > 0 && (
-              <div className="mt-3">
-                <RevenueBarChart buckets={monthBuckets} />
-              </div>
-            )}
-          </div>
-        )}
-
-        {!reservationStatsLoading && reservationMonthBuckets.length > 0 && (
-          <div className="p-4 mb-5" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="flex items-center gap-1.5 mb-1">
-              <TrendingUp size={13} color={T.ashFaint} />
-              <span className="text-[10px] font-semibold uppercase" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Reservations Over Time</span>
-            </div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.ash }}>{reservationBookings.length}</div>
-            <div className="text-[9px] mt-0.5" style={{ ...body, color: T.ashFaint }}>Every booking, paid or free, by the month it was made</div>
-            <div className="mt-3">
-              <TrendBarChart buckets={reservationMonthBuckets} formatValue={(v) => String(v)} ariaLabel="Reservations by month" />
-            </div>
-          </div>
-        )}
-        <div className="grid grid-cols-2 gap-3 mb-5">
-          <div className="p-4" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Published Events</div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.ash }}>{eventsLoading ? "…" : published.length}</div>
-          </div>
-          <div className="p-4" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Total Reserved</div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.good }}>{eventsLoading ? "…" : totalBooked}</div>
-          </div>
-          <div className="p-4" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Total Interest</div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.ash }}>{eventsLoading ? "…" : totalInterest}</div>
-          </div>
-          <div className="p-4" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Waiver Signatures</div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.ash }}>{activityLoading ? "…" : totalSignatures}</div>
-          </div>
-        </div>
-
-        <Eyebrow>Player Engagement</Eyebrow>
-        <div className="grid grid-cols-2 gap-3 mb-5">
-          <div className="p-4" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Check-In Rate</div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.ash }}>{reservationStatsLoading ? "…" : checkInRate == null ? "—" : `${checkInRate.toFixed(0)}%`}</div>
-            <div className="text-[9px] mt-0.5" style={{ ...body, color: T.ashFaint }}>{reservationStatsLoading ? "" : checkInRate == null ? "No past events with bookings yet" : `${checkedInCount} of ${pastReservationBookings.length}, past events only`}</div>
-          </div>
-          <div className="p-4" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Interest → Booking</div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.ash }}>{reservationStatsLoading ? "…" : conversionStats.rate == null ? "—" : `${conversionStats.rate.toFixed(0)}%`}</div>
-            <div className="text-[9px] mt-0.5" style={{ ...body, color: T.ashFaint }}>{reservationStatsLoading ? "" : conversionStats.rate == null ? "No interest data yet" : `Of ${conversionStats.interestedTotal} interested, actually booked`}</div>
-          </div>
-          <div className="p-4 col-span-2" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-            <div className="text-[10px] font-semibold uppercase mb-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.04em" }}>Returning Players</div>
-            <div className="text-[22px] font-semibold" style={{ ...display, color: T.ash }}>{reservationStatsLoading ? "…" : returningStats.returningRate == null ? "—" : `${returningStats.returningRate.toFixed(0)}%`}</div>
-            <div className="text-[9px] mt-0.5" style={{ ...body, color: T.ashFaint }}>{reservationStatsLoading ? "" : returningStats.returningRate == null ? "No booking history yet" : "Share of bookings made by someone who's booked with you before, across all your fields"}</div>
-          </div>
-        </div>
-
-        {!financialsLoading && eventRevenue.length > 0 && (
-          <>
-            <Eyebrow>Revenue by Event</Eyebrow>
-            {eventRevenue.map((ev) => (
-              <div key={ev.id} className="mb-2 p-3 flex items-center justify-between" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-                <div className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{ev.title}</div>
-                <div className="text-[12px] font-semibold" style={{ ...mono, color: T.accent }}>${(ev.cents / 100).toFixed(2)}</div>
-              </div>
-            ))}
-          </>
-        )}
-
-        {!financialsLoading && myFields.length > 1 && fieldRevenue.length > 0 && (
-          <>
-            <Eyebrow>Revenue by Field</Eyebrow>
-            {fieldRevenue.map((f) => (
-              <div key={f.id} className="mb-2 p-3 flex items-center justify-between" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-                <div className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{f.name}</div>
-                <div className="text-[12px] font-semibold" style={{ ...mono, color: T.accent }}>${(f.cents / 100).toFixed(2)}</div>
-              </div>
-            ))}
-          </>
-        )}
-
-        <Eyebrow>Most Interest</Eyebrow>
-        {topEvents.length === 0 ? (
-          <div className="text-[13px] py-4 text-center" style={{ ...body, color: T.ashFaint }}>No interest data yet.</div>
-        ) : (
-          topEvents.map((ev) => (
-            <div key={ev.id} className="mb-2 p-3 flex items-center justify-between" style={{ background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
-              <div className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>{ev.title}</div>
-              <div className="text-[12px] font-semibold" style={{ ...mono, color: T.accent }}>{ev.interestCount} interested</div>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
 // A once-a-year recap, Wrapped-style: one full-screen card per stat,
 // tapped or swiped through. Computes its own data on open (via the same
 // useOwnerFinancials / useOwnerReservationStats hooks Analytics already
@@ -8636,7 +8339,7 @@ export default function App() {
   // Atlas Major app since 2026-11-27 — no host uid passed here.
   const { events: allMyEvents, eventsLoading: allMyEventsLoading } = useOwnerEvents(myFieldIds, null);
   const { createEvent, createMajorEvent, updateEvent, deleteEvent, restoreEvent, duplicateEvent, newEventId } = useOwnerEventActions();
-  const { activity, totalSignatures, activityLoading } = useRecentActivity(myFieldIds, null);
+  const { activity, activityLoading } = useRecentActivity(myFieldIds, null);
   const { banned, bannedLoading } = useBannedPlayers(rosterEvent?.fieldId);
   const { banPlayer, unbanPlayer } = useBanActions();
 
@@ -8905,6 +8608,17 @@ export default function App() {
         events={allMyEvents}
       />
     );
+  } else if (overlay === "eventAnalytics" && editingEvent) {
+    content = (
+      <AnalyticsSuite
+        events={allMyEvents}
+        eventsLoading={allMyEventsLoading}
+        myFields={myFields}
+        ui={ANALYTICS_UI}
+        initialEventId={editingEvent.id}
+        onBack={() => setOverlay("eventOverview")}
+      />
+    );
   } else if (overlay === "eventOverview" && editingEvent && (activeField || editingEvent.isMajor)) {
     content = (
       <EventOverviewScreen
@@ -8915,6 +8629,7 @@ export default function App() {
         onOpenCheckIn={openCheckInFor}
         allMyEvents={allMyEvents}
         onOpenStaff={openEventStaff}
+        onOpenAnalytics={() => setOverlay("eventAnalytics")}
       />
     );
   } else if (overlay === "venueRequest" && venueRequestId) {
@@ -8991,12 +8706,11 @@ export default function App() {
       );
     } else if (activeTab === "analytics") {
       content = (
-        <AnalyticsScreen
+        <AnalyticsSuite
           events={allMyEvents}
           eventsLoading={allMyEventsLoading}
-          totalSignatures={totalSignatures}
-          activityLoading={activityLoading}
           myFields={myFields}
+          ui={ANALYTICS_UI}
         />
       );
     } else if (activeTab === "roster") {

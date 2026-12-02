@@ -232,7 +232,9 @@ export function useOwnerFinancials(events) {
               bookedAt: b.bookedAt,
               amountPaidCents: b.amountPaidCents,
               bookingFeeCents,
-              netCents: b.amountPaidCents - bookingFeeCents,
+              // Paid skins (Atlas's, not the organizer's) ride along in
+              // amountPaidCents, so they come out of the net too (2026-12-02).
+              netCents: b.amountPaidCents - bookingFeeCents - (typeof b.skinCents === "number" ? b.skinCents : 0),
             });
           });
         });
