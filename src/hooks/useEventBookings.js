@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, writeBatch } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, updateDoc, writeBatch } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
 
 // Real bookings for one event — a genuine commitment to attend, not just
@@ -155,6 +155,19 @@ export async function checkInPlayer(eventId, uid, method = "name") {
   // guardianPlaying false = the parent booked only their child(ren); the
   // booking's callsign is the parent who booked, not a player.
   return { ok: true, callsign: data.callsign, attendees, guardianPlaying: data.guardianPlaying !== false };
+}
+
+// Paper waiver on file (2026-12-07): staff record that a player who didn't
+// sign in the app signed the organizer's paper waiver at the gate. Only the
+// event-side booking (the roster reads it). on=false undoes a mis-tap but
+// keeps who/when. firestore.rules lets the same people who can check a
+// player in write just these three fields, with paperWaiverBy = themselves.
+export async function setPaperWaiver(eventId, uid, on) {
+  await updateDoc(doc(db, "events", eventId, "bookings", uid), {
+    paperWaiver: on === true,
+    paperWaiverAt: serverTimestamp(),
+    paperWaiverBy: auth.currentUser?.uid || null,
+  });
 }
 
 // Parses the exact same "atlas:checkin:{eventId}:{uid}" payload the player

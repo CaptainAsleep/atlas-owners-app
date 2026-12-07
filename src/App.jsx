@@ -12,7 +12,7 @@ import { useMyStaffGrants, useFieldStaff, acceptStaffAgreement, runAcceptStaffIn
 import { useAllFields, useMyFields, useMyPendingClaims, useFieldActions, useBannedPlayers, useBanActions, useFieldShippingAddress, useShippingAddressActions } from "./hooks/useOwnerFields";
 import { useOwnerEvents, useOwnerEventActions, useAfterActionCandidate, useVenueHosting } from "./hooks/useOwnerEvents";
 import { useEventWaivers, useRecentActivity, usePublicCallsigns } from "./hooks/useEventWaivers";
-import { useEventBookings, useAttendeeDetails, useEventInterestedCount, useOwnerFinancials, useOwnerReservationStats, checkInFromScan, checkInPlayer } from "./hooks/useEventBookings";
+import { useEventBookings, useAttendeeDetails, useEventInterestedCount, useOwnerFinancials, useOwnerReservationStats, checkInFromScan, checkInPlayer, setPaperWaiver } from "./hooks/useEventBookings";
 import { useSWUpdate } from "./hooks/useSWUpdate";
 import { useVoucherGifts, searchPlayersForGift, giftFreeEntry, dateInputFromToday, endOfLocalDayMs, formatShortDate, giftErrorMessage, GIFT_MONTHLY_CAP } from "./hooks/useVoucherGifts";
 import { db, storage, functions, auth } from "./lib/firebase";
@@ -760,7 +760,7 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
   const [selectedActivity, setSelectedActivity] = useState(null);
 
   const signedUids = new Set(nextSignatures.map((s) => s.uid).filter(Boolean));
-  const missingWaivers = next && next.waiver && !nextBookingsLoading && !nextSigsLoading ? nextBookings.filter((b) => !signedUids.has(b.uid)).length : 0;
+  const missingWaivers = next && next.waiver && !nextBookingsLoading && !nextSigsLoading ? nextBookings.filter((b) => !signedUids.has(b.uid) && !b.paperWaiver).length : 0;
   const checkedInCount = nextBookings.filter((b) => b.checkedIn).length;
   const daysOut = next ? daysUntil(next.date) : null;
   const isToday = daysOut !== null && daysOut <= 0;
@@ -2992,7 +2992,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
   const todayStr = localDateStr();
   const cap = typeof ev.maxCapacity === "number" ? ev.maxCapacity : null;
   const signedUidsLive = new Set(aarSignatures.map((s) => s.uid).filter(Boolean));
-  const missingWaiversLive = ev.waiver ? aarBookings.filter((b) => !signedUidsLive.has(b.uid)).length : 0;
+  const missingWaiversLive = ev.waiver ? aarBookings.filter((b) => !signedUidsLive.has(b.uid) && !b.paperWaiver).length : 0;
   const rentalsLive = {};
   aarBookings.forEach((b) => (b.selectedRentals || []).forEach((r) => {
     rentalsLive[r.name] = (rentalsLive[r.name] || 0) + (Number.isInteger(r.qty) && r.qty > 0 ? r.qty : 1);
@@ -5063,6 +5063,11 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
                 PARTY OF {matchingBooking.attendeeCount}
               </span>
             )}
+            {matchingBooking?.paperWaiver && (
+              <span className="text-[9px] font-semibold px-1.5 py-0.5" style={{ ...mono, color: T.good, border: `1px solid ${T.good}`, borderRadius: T.rPill }}>
+                PAPER WAIVER
+              </span>
+            )}
             {youthPillFlags(matchingBooking).guardian && (
               <span className="text-[9px] font-semibold px-1.5 py-0.5" style={{ ...mono, color: T.alert, border: `1px solid ${T.alert}`, borderRadius: T.rPill }}>
                 GUARDIAN ON SITE
@@ -5220,7 +5225,7 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
             <button
               onClick={() => downloadCsv(
                 `${event.title} - Reserved Players.csv`,
-                ["Callsign", "Selected Option", ...(event.selectionGroups || []).map((g) => g.label), "Rentals", "Reserved At", "Checked In", "Checked In At", "Paid", "Amount Paid", "Refund Status", "Stripe Checkout Session ID"],
+                ["Callsign", "Selected Option", ...(event.selectionGroups || []).map((g) => g.label), "Rentals", "Reserved At", "Checked In", "Checked In At", "Paper Waiver", "Paid", "Amount Paid", "Refund Status", "Stripe Checkout Session ID"],
                 bookings.map((b) => [
                   b.callsign,
                   b.selectedChoiceLabel || "",
@@ -5229,6 +5234,7 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
                   b.bookedAt?.toDate ? b.bookedAt.toDate().toLocaleString() : "",
                   b.checkedIn ? "Yes" : "No",
                   b.checkedInAt?.toDate ? b.checkedInAt.toDate().toLocaleString() : "",
+                  b.paperWaiver ? "Yes" : "",
                   b.paid ? "Yes" : "No",
                   typeof b.amountPaidCents === "number" ? `$${(b.amountPaidCents / 100).toFixed(2)}` : "",
                   b.refundStatus || "",
@@ -5474,6 +5480,41 @@ function SignedWaiverModal({ activity, event, onClose }) {
   );
 }
 
+// Paper waiver on file (2026-12-07): for a player with no in-app waiver
+// signature, staff can record that they signed the paper waiver at the gate
+// (a flag on the booking, not a signature). Undo covers a mis-tap.
+function PaperWaiverControl({ eventId, booking }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const on = booking.paperWaiver === true;
+  const toggle = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await setPaperWaiver(eventId, booking.uid, !on);
+    } catch (err) {
+      console.error("paper waiver update failed:", err);
+      setError("Couldn't save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center gap-2 text-[11px]" style={body}>
+      {on && <span style={{ color: T.good }}>✓ Paper waiver on file</span>}
+      <button
+        onClick={toggle}
+        disabled={busy}
+        className="font-semibold transition-transform duration-100 active:scale-95"
+        style={{ ...body, minHeight: 32, color: on ? T.ashDim : T.accent, opacity: busy ? 0.6 : 1 }}
+      >
+        {busy ? "…" : on ? "Undo" : "Paper waiver on file"}
+      </button>
+      {error && <span style={{ color: T.alert }}>{error}</span>}
+    </div>
+  );
+}
+
 function ManualCheckInModal({ event, bookings, signatures, onClose }) {
   const [query, setQuery] = useState("");
   const [busyUid, setBusyUid] = useState(null);
@@ -5681,6 +5722,9 @@ function ManualCheckInModal({ event, bookings, signatures, onClose }) {
                   <div className="text-[11px]" style={{ ...body, color: signedUids.has(b.uid) ? T.good : T.alert }}>
                     {signedUids.has(b.uid) ? "✓ Waiver signed" : "⚠ No waiver signature found"}
                   </div>
+                  {!!event.waiver && (!signedUids.has(b.uid) || b.paperWaiver) && (
+                    <PaperWaiverControl eventId={event.id} booking={b} />
+                  )}
                   {b.paid && (
                     <div className="text-[11px]" style={{ ...body, color: T.accent }}>
                       ✓ Paid{typeof b.amountPaidCents === "number" ? ` $${(b.amountPaidCents / 100).toFixed(2)}` : ""}
