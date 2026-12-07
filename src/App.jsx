@@ -338,6 +338,31 @@ function formatTimeStr(t) {
   return `${h}:${m[2]} ${suffix}`;
 }
 
+// Same rules as the player app's normalizeWebUrl: adds https:// when no
+// scheme is typed; "" for blank; null for anything that isn't an http(s) URL.
+function normalizeWebUrl(raw) {
+  const v = (raw || "").trim();
+  if (!v) return "";
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`;
+  try {
+    const u = new URL(withScheme);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Field links (2026-12-07): the flat link fields seeding already fills and the
+// player app's field page already shows (website / facebook / instagram /
+// discord / youtube / tiktok). Website keeps its own input above.
+const FIELD_SOCIAL_LINKS = [
+  { key: "facebook", label: "Facebook", placeholder: "Facebook page" },
+  { key: "instagram", label: "Instagram", placeholder: "Instagram profile" },
+  { key: "discord", label: "Discord", placeholder: "Discord invite (set it to never expire)" },
+  { key: "youtube", label: "YouTube", placeholder: "YouTube channel" },
+  { key: "tiktok", label: "TikTok", placeholder: "TikTok profile" },
+];
+
 function TextField({ label, value, onChange, placeholder, type = "text", rows, showCount }) {
   const Tag = rows ? "textarea" : "input";
   // Native date/time widgets render their internal segments (day/month/
@@ -2315,6 +2340,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
   const [phone, setPhone] = useState(field.phone || "");
   const [email, setEmail] = useState(field.email || "");
   const [website, setWebsite] = useState(field.website || "");
+  const [socialLinks, setSocialLinks] = useState(() => Object.fromEntries(FIELD_SOCIAL_LINKS.map((f) => [f.key, field[f.key] || ""])));
   const [about, setAbout] = useState(field.about || "");
   const [amenities, setAmenities] = useState(field.amenities || []);
   const [customAmenity, setCustomAmenity] = useState("");
@@ -2403,6 +2429,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
     fullFaceUnderAge: field.fullFaceUnderAge ? String(field.fullFaceUnderAge) : "",
     city: (field.city || "").split(",")[0]?.trim() || "", state: (field.city || "").split(",")[1]?.trim() || "",
     phone: field.phone || "", email: field.email || "", website: field.website || "",
+    socialLinks: Object.fromEntries(FIELD_SOCIAL_LINKS.map((f) => [f.key, field[f.key] || ""])),
     about: field.about || "", amenities: field.amenities || [],
     rulesText: (field.rules || []).join("\n"), chronoLimits: initialChronoLimits, rentals: field.rentals || [],
     savedWaivers: field.savedWaivers || [],
@@ -2413,6 +2440,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
     minAgeWithGuardian !== snapshot.minAgeWithGuardian || fullFaceUnderAge !== snapshot.fullFaceUnderAge ||
     city !== snapshot.city || state !== snapshot.state ||
     phone !== snapshot.phone || email !== snapshot.email || website !== snapshot.website ||
+    JSON.stringify(socialLinks) !== JSON.stringify(snapshot.socialLinks) ||
     about !== snapshot.about ||
     JSON.stringify(amenities) !== JSON.stringify(snapshot.amenities) ||
     rulesText !== snapshot.rulesText ||
@@ -2515,6 +2543,15 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
     setSaved(false);
     setError("");
     try {
+      const cleanSocial = {};
+      for (const f of [{ key: "website", label: "Website" }, ...FIELD_SOCIAL_LINKS]) {
+        const url = normalizeWebUrl(f.key === "website" ? website : socialLinks[f.key]);
+        if (url === null) {
+          setError(`${f.label} link doesn't look like a valid web address.`);
+          return;
+        }
+        cleanSocial[f.key] = url || null;
+      }
       const rules = rulesText.split("\n").map((s) => s.trim()).filter(Boolean);
       const cleanChrono = chronoLimits
         .map((ch) => ({ label: ch.label.trim(), value: ch.value.trim() }))
@@ -2547,7 +2584,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
       const fullFaceNum = parseInt(fullFaceUnderAge, 10);
       const cleanFullFace = Number.isInteger(fullFaceNum) && fullFaceNum > 0 && fullFaceNum <= 18 ? fullFaceNum : null;
       await updateFieldProfile(field.id, {
-        name, address, city: combinedCity, phone, email, website, about, amenities, rules, chrono, rentals: cleanRentals, imageUrl,
+        name, address, city: combinedCity, phone, email, ...cleanSocial, about, amenities, rules, chrono, rentals: cleanRentals, imageUrl,
         minimumAge: cleanMinAge,
         minAgeWithGuardian: cleanGuardian,
         fullFaceUnderAge: cleanFullFace,
@@ -2569,7 +2606,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
         notes: shipNotes.trim(),
       });
       setSnapshot({
-        imageUrl, name, address, minimumAge, minAgeWithGuardian: cleanGuardian ? String(cleanGuardian) : "", fullFaceUnderAge: cleanFullFace ? String(cleanFullFace) : "", city, state, phone, email, website, about, amenities, rulesText, chronoLimits, rentals, savedWaivers,
+        imageUrl, name, address, minimumAge, minAgeWithGuardian: cleanGuardian ? String(cleanGuardian) : "", fullFaceUnderAge: cleanFullFace ? String(cleanFullFace) : "", city, state, phone, email, website, socialLinks, about, amenities, rulesText, chronoLimits, rentals, savedWaivers,
         shipRecipient, shipLine1, shipLine2, shipCity, shipState, shipZip, shipNotes,
       });
       setSaved(true);
@@ -2667,6 +2704,9 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
         <TextField label="Contact Phone" value={phone} onChange={setPhone} placeholder="+1 (555) 000-0000" />
         <TextField label="Email Address" value={email} onChange={setEmail} placeholder="contact@yourfield.com" type="email" />
         <TextField label="Website" value={website} onChange={setWebsite} placeholder="https://yourfield.com" />
+        {FIELD_SOCIAL_LINKS.map((f) => (
+          <TextField key={f.key} label={f.label} value={socialLinks[f.key] || ""} onChange={(v) => setSocialLinks((s) => ({ ...s, [f.key]: v }))} placeholder={f.placeholder} />
+        ))}
 
         <Eyebrow>About & Hours</Eyebrow>
         <TextField label="About" value={about} onChange={setAbout} rows={4} placeholder="Tell players about your field — atmosphere, general hours, what to expect…" showCount />
