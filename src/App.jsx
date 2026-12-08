@@ -317,6 +317,129 @@ function resizeImageFile(file, maxSize = 800, quality = 0.85, mimeType = "image/
   });
 }
 
+// AO / field maps (2026-12-08, scope: project doc claude/atlas-ao-maps-scope.md).
+// Up to MAX_MAPS images, stored as `maps: [{ id, title, path, url }]` on the
+// field or event doc. Resized to 3,000px on the long edge: banner size
+// (1,200px) makes map labels unreadable once a player zooms in.
+// deleteFiles is false for event maps: a duplicated event points at the same
+// Storage files, so removing a map from one event must never delete the file
+// another event still shows.
+const MAX_MAPS = 5;
+function MapTitleInput({ value, onCommit, disabled }) {
+  const [v, setV] = useState(value);
+  useEffect(() => { setV(value); }, [value]);
+  return (
+    <input
+      value={v}
+      disabled={disabled}
+      maxLength={40}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => { if (v.trim() !== value) onCommit(v.trim()); }}
+      placeholder="Title (optional), e.g. Full AO"
+      className="flex-1 min-w-0 px-2 py-2 text-[12px] bg-transparent outline-none"
+      style={{ ...body, border: `1px solid ${T.line}`, borderRadius: 4, color: T.ash }}
+    />
+  );
+}
+function MapsEditor({ maps, onChange, folder, label, hint, deleteFiles = false, disabled = false }) {
+  const inputRef = useRef(null);
+  const [uploading, setUploading] = useState(false);
+  const [err, setErr] = useState("");
+  const list = Array.isArray(maps) ? maps : [];
+  const commit = async (next) => {
+    setErr("");
+    try {
+      await onChange(next);
+    } catch {
+      setErr("Couldn't save that change — try again.");
+    }
+  };
+  const onPick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !folder) return;
+    if (list.length >= MAX_MAPS) { setErr(`Up to ${MAX_MAPS} maps.`); return; }
+    setUploading(true);
+    setErr("");
+    try {
+      // Storage rules cap images at 5 MB; step quality/size down if a busy
+      // map still comes out too big at full size.
+      const LIMIT = 4.8 * 1024 * 1024;
+      let blob = await resizeImageFile(file, 3000, 0.85);
+      if (blob.size >= LIMIT) blob = await resizeImageFile(file, 3000, 0.65);
+      if (blob.size >= LIMIT) blob = await resizeImageFile(file, 2200, 0.7);
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const path = `${folder}/${id}.jpg`;
+      const sRef = ref(storage, path);
+      await uploadBytes(sRef, blob, { contentType: "image/jpeg" });
+      const url = await getDownloadURL(sRef);
+      await onChange([...list, { id, title: "", path, url }]);
+    } catch {
+      setErr("Couldn't upload that map — try again.");
+    } finally {
+      setUploading(false);
+    }
+  };
+  const move = (i, dir) => {
+    const j = i + dir;
+    if (j < 0 || j >= list.length) return;
+    const next = [...list];
+    [next[i], next[j]] = [next[j], next[i]];
+    commit(next);
+  };
+  const remove = async (m) => {
+    await commit(list.filter((x) => x !== m));
+    if (deleteFiles && m.path) {
+      try {
+        await deleteObject(ref(storage, m.path));
+      } catch {
+        // file may already be gone — not worth failing the UI over
+      }
+    }
+  };
+  const smallBtn = { ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: 4, minWidth: 32, minHeight: 32 };
+  return (
+    <div className="mb-4">
+      <Eyebrow>{label}</Eyebrow>
+      {hint && (
+        <p className="text-[11px] mb-2 -mt-1" style={{ ...body, color: T.ashFaint }}>{hint}</p>
+      )}
+      {list.map((m, i) => (
+        <div key={m.id || m.path} className="flex items-center gap-2 mb-2 p-2" style={{ background: T.panelAlt, border: `1px solid ${T.line}`, borderRadius: 4 }}>
+          <a href={m.url} target="_blank" rel="noopener noreferrer" className="shrink-0">
+            <img src={m.url} alt={m.title || "Map"} className="w-14 h-14" style={{ objectFit: "cover", borderRadius: 4 }} />
+          </a>
+          <MapTitleInput value={m.title || ""} disabled={disabled} onCommit={(t) => commit(list.map((x, j) => (j === i ? { ...x, title: t } : x)))} />
+          <button onClick={() => move(i, -1)} disabled={disabled || i === 0} aria-label="Move up" className="text-[13px] transition-transform duration-100 active:scale-95" style={{ ...smallBtn, opacity: disabled || i === 0 ? 0.35 : 1 }}>↑</button>
+          <button onClick={() => move(i, 1)} disabled={disabled || i === list.length - 1} aria-label="Move down" className="text-[13px] transition-transform duration-100 active:scale-95" style={{ ...smallBtn, opacity: disabled || i === list.length - 1 ? 0.35 : 1 }}>↓</button>
+          {!disabled && (
+            <button onClick={() => remove(m)} aria-label="Remove map" className="flex items-center justify-center transition-transform duration-100 active:scale-95" style={smallBtn}>
+              <Trash2 size={14} color={T.alert} />
+            </button>
+          )}
+        </div>
+      ))}
+      {!disabled && list.length < MAX_MAPS && (
+        <>
+          <input ref={inputRef} type="file" accept="image/*" onChange={onPick} className="hidden" />
+          <button
+            onClick={() => inputRef.current?.click()}
+            disabled={uploading}
+            className="w-full flex items-center justify-center gap-2 py-3 transition-transform duration-100 active:scale-95"
+            style={{ background: T.panelAlt, border: `1px dashed ${T.line}`, borderRadius: 4, opacity: uploading ? 0.6 : 1 }}
+          >
+            <ImageIcon size={16} color={T.ashDim} />
+            <span className="text-[12px]" style={{ ...body, color: T.ashDim }}>
+              {uploading ? "Uploading…" : list.length ? "Add another map" : "Add map image"}
+            </span>
+          </button>
+        </>
+      )}
+      {err && <p className="text-[11px] mt-1" style={{ ...body, color: T.alert }}>{err}</p>}
+    </div>
+  );
+}
+
 function Eyebrow({ children }) {
   return (
     <div className="text-[10px] font-semibold uppercase mb-2" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.1em" }}>
@@ -2413,6 +2536,12 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
   }, [shippingAddressLoading, shipHydrated]);
 
   const [gallery, setGallery] = useState(field.galleryPhotos || []);
+  const [fieldMaps, setFieldMaps] = useState(Array.isArray(field.maps) ? field.maps : []);
+  // Field Map saves straight to the field doc, like gallery photos.
+  const saveFieldMaps = async (next) => {
+    setFieldMaps(next);
+    await updateFieldProfile(field.id, { maps: next });
+  };
   const [galleryUploading, setGalleryUploading] = useState(false);
   const galleryInputRef = React.useRef(null);
   const [saving, setSaving] = useState(false);
@@ -2771,6 +2900,15 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
             <span className="text-[9px]" style={{ ...body, color: T.ashFaint }}>{galleryUploading ? "…" : "Add Photo"}</span>
           </button>
         </div>
+
+        <MapsEditor
+          label="Field Map"
+          folder={`fieldMaps/${field.id}`}
+          maps={fieldMaps}
+          onChange={saveFieldMaps}
+          deleteFiles
+          hint="Images of your field's layout and areas, shown on your field page. Players see it on events that have no AO map of their own. Saves as soon as you add, reorder or remove one."
+        />
 
         </>)}
 
@@ -3344,6 +3482,10 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
   };
   const bannerStoragePath = () => (venueMode ? `hostEventBanners/${ownerUid}/${eventId}/banner.jpg` : `eventBanners/${field.id}/${eventId}/banner.jpg`);
   const patchStoragePath = () => (venueMode ? `hostEventPatches/${ownerUid}/${eventId}/patch.jpg` : `eventPatches/${field.id}/${eventId}/patch.jpg`);
+  // AO maps (2026-12-08): same ownership split as banners — organizer uid
+  // for Majors, field id for field events (one rule lookup).
+  const mapStorageFolder = (venueMode ? `hostEventMaps/${ownerUid}/${eventId}` : `eventMaps/${field?.id}/${eventId}`);
+  const [maps, setMaps] = useState(Array.isArray(existing?.maps) ? existing.maps : []);
   const [date, setDate] = useState(existing?.date || "");
   const [endDate, setEndDate] = useState(existing?.endDate || "");
   const [startTime, setStartTime] = useState(existing?.startTime || "");
@@ -3468,6 +3610,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     type: existing?.type || "OUTDOOR", description: existing?.description || "", imageUrl: existing?.imageUrl || null,
   });
   const hasChanges = !existing ||
+    JSON.stringify(maps) !== JSON.stringify(Array.isArray(existing?.maps) ? existing.maps : []) ||
     title !== snapshot.title || date !== snapshot.date || endDate !== snapshot.endDate ||
     startTime !== snapshot.startTime || endTime !== snapshot.endTime || briefingTime !== snapshot.briefingTime || price !== snapshot.price || maxCapacity !== snapshot.maxCapacity ||
     dayOfPrice !== (existing?.dayOfPrice || "") ||
@@ -3605,6 +3748,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
 
   const buildData = (draft) => ({
     title: title.trim(),
+    maps,
     // Organizer events carry their venue on the event itself. fieldName
     // mirrors venueName: the player app and many display sites already render
     // ev.fieldName as "where", so a Major shows up right everywhere without
@@ -4180,6 +4324,17 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
 
         {step === 2 && (<>
         <TextField label="Event Description" value={description} onChange={setDescription} rows={4} placeholder="Describe your event schedule, briefing instructions, game modes, and parking locations." />
+
+        <MapsEditor
+          label="AO Map"
+          folder={mapStorageFolder}
+          maps={maps}
+          onChange={setMaps}
+          disabled={readOnly}
+          hint={venueMode
+            ? "Optional. Anyone can see AO maps on the event page, so leave secret objectives and spawn points off. With no AO map, players see the venue's field map if the venue is a linked Atlas field."
+            : "Optional, for this event (part of the field, or the event's objectives). Anyone can see it, so leave secret objectives off. With no AO map, players see your Field Map."}
+        />
 
         <Eyebrow>Waiver</Eyebrow>
         <p className="text-[11px] mb-2 -mt-1" style={{ ...body, color: T.ashFaint }}>
