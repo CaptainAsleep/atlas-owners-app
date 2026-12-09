@@ -5184,7 +5184,10 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
   // booking made since that field shipped) over reconstructing it from
   // amountPaidCents, the same fallback order the server uses.
   const previewGrantAmountCents = confirmGrant
-    ? (typeof confirmGrant.booking.entryPriceCents === "number"
+    ? (typeof confirmGrant.booking.ticketsTotalCents === "number"
+        // Per-ticket bookings: the tickets' own sum (prices can differ).
+        ? confirmGrant.booking.ticketsTotalCents
+        : typeof confirmGrant.booking.entryPriceCents === "number"
         ? confirmGrant.booking.entryPriceCents * Math.max(1, confirmGrant.booking.attendeeCount || 1)
         : Math.max(0, confirmGrant.booking.amountPaidCents
             - (confirmGrant.booking.selectedRentals || []).reduce((s, r) => s + (typeof r.priceCents === "number" ? r.priceCents * (Number.isInteger(r.qty) && r.qty > 0 ? r.qty : 1) : 0), 0)

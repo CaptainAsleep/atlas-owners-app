@@ -103,7 +103,10 @@ function bookingMoney(b) {
   const rentals = sum(Array.isArray(b.selectedRentals) ? b.selectedRentals : [], (r) => (Number(r.priceCents) || 0) * (Number.isInteger(r.qty) && r.qty > 0 ? r.qty : 1));
   const heads = headcountOf(b);
   let playerFees;
-  if (typeof b.entryPriceCents === "number") {
+  if (typeof b.ticketsTotalCents === "number") {
+    // Per-ticket bookings: the tickets' own sum (prices can differ).
+    playerFees = Math.max(0, gross - b.ticketsTotalCents - rentals - skins);
+  } else if (typeof b.entryPriceCents === "number") {
     playerFees = Math.max(0, gross - b.entryPriceCents * heads - rentals - skins);
   } else {
     playerFees = b.feeModel === "split_processing" ? (b.passedFeeCents || 0) : 0;
