@@ -588,6 +588,7 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
     if (code === "auth/weak-password") return "Password needs to be at least 6 characters.";
     if (code === "auth/invalid-credential" || code === "auth/wrong-password") return "Incorrect email or password.";
     if (code === "auth/user-not-found") return "No account found with that email.";
+    if (code === "auth/user-disabled") return "This account is deactivated. Email support@airsoftatlas.app to turn it back on.";
     return "Something went wrong — try again.";
   };
 
