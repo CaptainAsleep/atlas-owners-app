@@ -1,16 +1,22 @@
-// DRAFT TEMPLATES — NOT REVIEWED BY AN ATTORNEY. These need real legal
-// review before this app relies on them in a real dispute. Bump
+// Field-owner, organizer and staff legal text for the "Terms updated for 2027"
+// re-accept (branch legal-text-2027, from the Dec 11 2026 Atlas legal draft
+// and its AI review). NOT REVIEWED BY AN ATTORNEY. This file is identical in
+// atlas-owners-app and atlas-major-app; change both together.
+// Before this ships, fill every "[FILL IN: ...]" below (legal-notice address,
+// county, waiver retention period, organizer insurance), make sure
+// support@airsoftatlas.app exists, and build the Deactivate / Delete my
+// account options and purge job that Privacy section 5 describes. Bump
 // CURRENT_TERMS_VERSION whenever the text changes meaningfully — that
 // forces every existing owner to re-accept before they can keep using the
 // app, the same way a first-time signup does. Separate from the player
 // app's own legal text — owners agree to a version tailored to running a
 // field, not to playing at one.
-export const CURRENT_TERMS_VERSION = "2026-08-29";
+export const CURRENT_TERMS_VERSION = "2027-01-01";
 
-export const TERMS_OF_USE = `Last updated: [DATE]
+export const TERMS_OF_USE = `Last updated: January 1, 2027
 
 1. Acceptance of Terms
-By creating a field-owner account or using the Atlas Field Owner app (the "App"), you agree to these Terms of Use. If you do not agree, do not use the App.
+These Terms are an agreement between you, and any business you act for, and Airsoft Atlas, LLC, a Michigan limited liability company ("Atlas"). By creating a field-owner account or using the Atlas Field Owner app (the "App"), you agree to these Terms of Use. If you do not agree, do not use the App.
 
 2. Eligibility & Authority
 You must be authorized to act on behalf of any field you claim or manage. Claiming a field you do not have the authority to represent is a violation of these Terms.
@@ -25,13 +31,19 @@ You're responsible for the accuracy of your field's listing — hours, rules, am
 Any waiver text you write or reuse across events is yours — Atlas provides the tool to collect e-signatures against it, but does not review, draft, or guarantee the legal sufficiency of your waiver language. You are responsible for ensuring your waiver actually protects you.
 
 6. Player Data You Can See
-Through the App, you can see real names and waiver signatures for players attending your own events, and real booking/check-in data. You agree to use this information only for operating your field, not for any other purpose, and not to share it beyond what's reasonably necessary to run your events.
+Through the App, you can see real names and waiver signatures for players attending your own events, and real booking/check-in data. This includes children's names and dates of birth and guardians' phone numbers on bookings with children, and answers to registration questions. You agree to use this information only for operating your field, not for any other purpose, and not to share it beyond what's reasonably necessary to run your events. You may not use player information to market to players, sell it, or add it to other mailing lists. You are responsible for anyone you add as staff and for how they use what they can see.
 
 7. Player Bans
 The App lets you ban a player from your own field. This is a tool for your own field's safety and management — Atlas does not mediate or arbitrate disputes over a ban you issue.
 
-8. Subscription & Billing
-Paid plans renew automatically until canceled. Pricing, included usage, and any free trial period are as shown in the App at the time of signup. You can cancel anytime; cancellation takes effect at the end of your current billing period. Player booking fees are separate from your subscription and are paid by the player, not deducted from your own charges.
+8. Fees and Payouts
+Atlas has no monthly subscription. Atlas charges the Atlas Fee on each paid booking: 3.5% of the ticket price plus $1.30 per ticket, capped at $5 per ticket for field events, and figured on rentals and add-ons too. It covers ticketing and card payment processing. You choose once whether players pay the Atlas Fee at checkout or it comes out of your payout, and that choice can't be changed later in the App. Players see the total they will pay, including any Atlas Fee, before they pay. Ticket payments are processed by Stripe and paid out to your own Stripe account, which requires you to finish Stripe's account setup and agree to Stripe's terms. Atlas may change its fees with at least 30 days' notice; changes apply only to events published after the change.
+
+8a. Canceled Events and Vouchers
+Atlas does not give players refunds. If you cancel an event in the App, every player who paid receives an Atlas voucher for the ticket price they paid, usable at your field's future events, expiring after the number of days you choose (at least 12 months). You can also give an individual player a voucher. Vouchers you issue are your obligation to honor. You remain responsible for any refund duties that apply to you under the law or your own posted policies.
+
+8b. Disputes and Chargebacks
+If a player disputes a charge for one of your events with their card issuer and the dispute is lost, Atlas may recover the disputed ticket amount from you, including by reversing the related payout.
 
 9. Prohibited Conduct
 You agree not to impersonate another field or business, misrepresent your field's real status or authority to claim it, upload unlawful or infringing content, or interfere with the App's security or infrastructure.
@@ -46,44 +58,44 @@ The App is provided "as is," without warranties of any kind. Atlas does not guar
 To the maximum extent permitted by law, Atlas is not liable for indirect, incidental, or consequential damages arising from your use of the App, including damages related to events you host.
 
 13. Changes to These Terms
-Material changes will require you to re-accept before continuing to use the App.
+When we change these Terms in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas. Until you accept, the version you last accepted still applies to you.
 
 14. Governing Law
-[FILL IN]
+These Terms are governed by the laws of the State of Michigan, without regard to its conflict-of-law rules. Any dispute that we can't resolve by talking it through will be heard in the state or federal courts located in [FILL IN: county] County, Michigan, and you and Atlas agree to those courts' jurisdiction. Either of us may bring a qualifying claim in small claims court instead.
 
 15. Contact
-[CONTACT EMAIL] or the Atlas Discord.`;
+Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
-export const PRIVACY_POLICY = `Last updated: [DATE]
+export const PRIVACY_POLICY = `Last updated: January 1, 2027
 
 1. What This Covers
-This policy describes how Atlas collects, uses, and shares information when you use the Field Owner app.
+This policy describes how Airsoft Atlas, LLC ("Atlas") collects, uses, and shares information when you use the Field Owner app.
 
 2. Information We Collect
-Account info (email, password, your name), field and event details you enter, and billing information handled by our payment processor (Atlas does not directly store your card details). We also collect real player activity tied to your events — bookings, check-ins, and waiver signatures — so you can manage your own field.
+Account info (email, password, your name), field and event details you enter, and payout and identity details you enter directly with Stripe when you set up payouts (Atlas never sees your bank details). We also collect real player activity tied to your events (bookings, check-ins, waiver signatures and registration answers) so you can manage your own field, and event page views, checkout counts and the rough area your players come from, which are shown to you as totals only.
 
 3. How We Use Information
 To operate the app's core features, display your field's listing to players, and give you visibility into who's booked, checked in, or signed a waiver for your own events.
 
 4. How Information Is Shared
-Player names and waiver signatures tied to your events are shown to you as the field owner. Your field's public listing (name, hours, amenities, photos) is visible to all players using the Atlas player app. Atlas runs on Google Firebase and uses Stripe for payment processing — both process and store data as our infrastructure providers. We do not sell your personal information or your players' information.
+Player names and waiver signatures tied to your events are shown to you as the field owner. Your field's public listing (name, hours, amenities, photos) is visible to all players using the Atlas player app. Atlas runs on Google Firebase, uses Stripe for payment processing and Resend for email; they process and store data as our service providers. We do not sell your personal information or your players' information.
 
 5. Data Retention & Deletion
-You can delete your account at any time. Waiver signatures collected for your events are not deleted even after account deletion — they're treated as permanent records for both you and the player who signed them.
+You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
 
 6. Your Rights
-Depending on where you live, you may have rights to access, correct, or delete your information — most of which you can do directly in the app.
+You can ask us for a copy of your information, or ask us to correct or delete it, by emailing support@airsoftatlas.app. We'll respond within 45 days. You can also change most of it directly in the app.
 
 7. Security
 We use reasonable technical measures, including Firebase's security rules, to protect your information. No system is perfectly secure.
 
 8. Changes to This Policy
-Material changes will require you to re-acknowledge before continuing to use the app.
+When we change this policy in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas.
 
 9. Contact
-[CONTACT EMAIL] or the Atlas Discord.`;
+Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
-export const EULA = `Last updated: [DATE]
+export const EULA = `Last updated: January 1, 2027
 
 1. License Grant
 Atlas grants you a limited, non-exclusive, non-transferable, revocable license to install and use the Atlas Field Owner app to manage your own field's listing and events.
@@ -107,10 +119,10 @@ The app is provided "as is" and "as available," without warranty of any kind.
 To the maximum extent permitted by law, Atlas is not liable for damages arising from your use or inability to use the app.
 
 8. Governing Law
-[FILL IN]
+This Agreement is governed by the same law, and disputes go to the same courts, as the Terms of Use.
 
 9. Entire Agreement
-This Agreement, together with the Terms of Use and Privacy Policy, constitutes the entire agreement between you and Atlas.`;
+This Agreement, together with the Terms of Use and Privacy Policy, is the entire agreement between you and Airsoft Atlas, LLC about the app.`;
 
 // ---------------------------------------------------------------------------
 // ORGANIZER AGREEMENT (added 2026-10-19) — for accounts that run events at
@@ -123,15 +135,15 @@ This Agreement, together with the Terms of Use and Privacy Policy, constitutes t
 // roles and each has different terms. Bump ORGANIZER_TERMS_VERSION whenever
 // this text changes meaningfully.
 // ---------------------------------------------------------------------------
-export const ORGANIZER_TERMS_VERSION = "2026-10-18-organizer-draft";
+export const ORGANIZER_TERMS_VERSION = "2027-01-01-organizer";
 
-export const ORGANIZER_TERMS_OF_USE = `DRAFT — pending legal review. Last updated: [DATE]
+export const ORGANIZER_TERMS_OF_USE = `DRAFT — pending legal review. Last updated: January 1, 2027
 
 1. Acceptance of Terms
-By creating an organizer account or using the Atlas for Organizers app (the "App"), you agree to these Terms of Use. If you do not agree, do not use the App.
+These Terms are an agreement between you, and any organization you act for, and Airsoft Atlas, LLC, a Michigan limited liability company ("Atlas"). By creating an organizer account or using the Atlas for Organizers app (the "App"), you agree to these Terms of Use. If you do not agree, do not use the App.
 
 2. Eligibility & Authority
-You must be at least 18 and authorized to act for the organization or group you run events for. You are responsible for having the right to hold each event at the venue you list, including the permission of the venue's owner or operator.
+You must be at least 18 and authorized to act for the organization or group you run events for. You must have written permission from each venue's owner or operator to hold your event there, and show it to Atlas if asked. You must carry [FILL IN: organizer insurance, for example "any insurance the venue or the law requires" or a fixed minimum].
 
 3. What Atlas Is — and Isn't
 Atlas is a platform that helps you list your events, sell tickets, and connect with players looking for games. Atlas is not a co-organizer, host, or operator of your events or of any venue, and does not supervise, staff, or assume any responsibility for the events you create, run, or the conduct of play at your venue. You remain solely responsible for safety, rules, insurance, permits, and legal compliance for every event you run.
@@ -143,13 +155,16 @@ You're responsible for the accuracy of your event listings — dates, venue, add
 Any waiver text you write is yours — Atlas provides the tool to collect e-signatures against it, but does not review, draft, or guarantee the legal sufficiency of your waiver language. You are responsible for ensuring your waiver actually protects you.
 
 6. Player Data You Can See
-Through the App, you can see real names and waiver signatures for players attending your own events, and real booking/check-in data. You agree to use this information only for operating your events, not for any other purpose, and not to share it beyond what's reasonably necessary to run them.
+Through the App, you can see real names and waiver signatures for players attending your own events, and real booking/check-in data. This includes children's names and dates of birth and guardians' phone numbers on bookings with children, and answers to your registration questions. You agree to use this information only for operating your events, not for any other purpose, and not to share it beyond what's reasonably necessary to run them. You may not use player information to market to players, sell it, or add it to other mailing lists. You are responsible for anyone you add as staff and for how they use what they can see.
 
 7. Tickets, Fees & Payouts
-Ticket payments are processed by Stripe. Atlas charges a fee of 3.5% of the ticket price plus $1.30 per ticket, with no per-ticket cap. For each event you choose who pays it: it is deducted from your payout and players pay the ticket price you set; it is added to the player's price at checkout; or it is split, where players pay a card payment processing portion of 2.9% of the ticket price plus $0.30 per ticket at checkout and the rest is deducted from your payout. The choice locks once the event has its first booking. Payouts require you to complete Stripe's account setup, and you agree to Stripe's own terms. Fee terms may change with notice.
+Ticket payments are processed by Stripe. Atlas charges the Atlas Fee, which covers ticketing and card payment processing: 3.5% of the ticket price plus $1.30 per ticket, with no per-ticket cap. For each event you choose who pays it: it is deducted from your payout and players pay the ticket price you set; it is added to the player's price at checkout; or it is split, where players pay a card payment processing portion of 2.9% of the ticket price plus $0.30 per ticket at checkout and the rest is deducted from your payout. The choice locks once the event has its first booking. Players see the total they will pay, including any Atlas Fee, before they pay. Payouts go to your own Stripe account and require you to complete Stripe's account setup, and you agree to Stripe's own terms. Atlas may change its fees with at least 30 days' notice; changes apply only to events published after the change.
 
 8. Canceled Events
-If you cancel an event, players who already paid receive an Atlas voucher for the amount of their ticket, redeemable on your other events, rather than a refund through Stripe. You are responsible for any additional refund obligations that apply to you under the law or your own policies.
+Atlas does not give players refunds. If you cancel an event, players who already paid receive an Atlas voucher for the amount of their ticket, redeemable on your other events, rather than a refund through Stripe. Each voucher shows its expiry date. You are responsible for honoring vouchers issued for your canceled events, and for any additional refund obligations that apply to you under the law or your own policies. If players dispute charges for one of your events and the disputes are lost, Atlas may recover those amounts from you, including by reversing the related payouts.
+
+8a. Venue Waivers
+If the venue has its own waiver, you can require players to sign it in the App. Atlas presents and records it but does not review it.
 
 9. Prohibited Conduct
 You agree not to impersonate another person or organization, misrepresent your events or your authority to hold them, upload unlawful or infringing content, or interfere with the App's security or infrastructure.
@@ -164,44 +179,44 @@ The App is provided "as is," without warranties of any kind. Atlas does not guar
 To the maximum extent permitted by law, Atlas is not liable for indirect, incidental, or consequential damages arising from your use of the App, including damages related to events you host.
 
 13. Changes to These Terms
-Material changes will require you to re-accept before continuing to use the App.
+When we change these Terms in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas. Until you accept, the version you last accepted still applies to you.
 
 14. Governing Law
-[FILL IN]
+These Terms are governed by the laws of the State of Michigan, without regard to its conflict-of-law rules. Any dispute that we can't resolve by talking it through will be heard in the state or federal courts located in [FILL IN: county] County, Michigan, and you and Atlas agree to those courts' jurisdiction. Either of us may bring a qualifying claim in small claims court instead.
 
 15. Contact
-[CONTACT EMAIL] or the Atlas Discord.`;
+Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
-export const ORGANIZER_PRIVACY_POLICY = `DRAFT — pending legal review. Last updated: [DATE]
+export const ORGANIZER_PRIVACY_POLICY = `DRAFT — pending legal review. Last updated: January 1, 2027
 
 1. What This Covers
-This policy describes how Atlas collects, uses, and shares information when you use the Atlas for Organizers app.
+This policy describes how Airsoft Atlas, LLC ("Atlas") collects, uses, and shares information when you use the Atlas for Organizers app.
 
 2. Information We Collect
-Account info (email, password, your name), event and venue details you enter, and payout information handled by our payment processor (Atlas does not directly store your bank or card details). We also collect real player activity tied to your events — bookings, check-ins, and waiver signatures — so you can run your own events.
+Account info (email, password, your name), event and venue details you enter, and payout information handled by our payment processor (Atlas does not directly store your bank or card details). We also collect real player activity tied to your events (bookings, check-ins, waiver signatures and registration answers) so you can run your own events, and event page views, checkout counts and the rough area your players come from, which are shown to you as totals only.
 
 3. How We Use Information
 To operate the app's core features, display your events to players, and give you visibility into who's booked, checked in, or signed a waiver for your own events.
 
 4. How Information Is Shared
-Player names and waiver signatures tied to your events are shown to you as the organizer. Your public event listings (title, date, venue, address, price, photos) are visible to all players using the Atlas player app. Atlas runs on Google Firebase and uses Stripe for payment processing — both process and store data as our infrastructure providers. We do not sell your personal information or your players' information.
+Player names and waiver signatures tied to your events are shown to you as the organizer. Your public event listings (title, date, venue, address, price, photos) are visible to all players using the Atlas player app. Atlas runs on Google Firebase, uses Stripe for payment processing and Resend for email; they process and store data as our service providers. We do not sell your personal information or your players' information.
 
 5. Data Retention & Deletion
-You can delete your account at any time. Waiver signatures collected for your events are not deleted even after account deletion — they're treated as permanent records for both you and the player who signed them.
+You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
 
 6. Your Rights
-Depending on where you live, you may have rights to access, correct, or delete your information — most of which you can do directly in the app.
+You can ask us for a copy of your information, or ask us to correct or delete it, by emailing support@airsoftatlas.app. We'll respond within 45 days. You can also change most of it directly in the app.
 
 7. Security
 We use reasonable technical measures, including Firebase's security rules, to protect your information. No system is perfectly secure.
 
 8. Changes to This Policy
-Material changes will require you to re-acknowledge before continuing to use the app.
+When we change this policy in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas.
 
 9. Contact
-[CONTACT EMAIL] or the Atlas Discord.`;
+Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
-export const ORGANIZER_EULA = `DRAFT — pending legal review. Last updated: [DATE]
+export const ORGANIZER_EULA = `DRAFT — pending legal review. Last updated: January 1, 2027
 
 1. License Grant
 Atlas grants you a limited, non-exclusive, non-transferable, revocable license to install and use the Atlas for Organizers app to manage your own events.
@@ -225,10 +240,10 @@ The app is provided "as is" and "as available," without warranty of any kind.
 To the maximum extent permitted by law, Atlas is not liable for damages arising from your use or inability to use the app.
 
 8. Governing Law
-[FILL IN]
+This Agreement is governed by the same law, and disputes go to the same courts, as the Terms of Use.
 
 9. Entire Agreement
-This Agreement, together with the Terms of Use and Privacy Policy, constitutes the entire agreement between you and Atlas.`;
+This Agreement, together with the Terms of Use and Privacy Policy, is the entire agreement between you and Airsoft Atlas, LLC about the app.`;
 
 // ── Field Staff Logins (2026-10-27) ──────────────────────────────────────
 // DRAFT — written by Claude for Michael's review, not reviewed by an
@@ -236,8 +251,8 @@ This Agreement, together with the Terms of Use and Privacy Policy, constitutes t
 // relying on it. Bump STAFF_AGREEMENT_VERSION whenever the text changes
 // meaningfully: every staff member then has to accept again before their
 // next check-in (the staff grant's agreementVersion is checked on sign-in).
-export const STAFF_AGREEMENT_VERSION = "2026-10-27-draft";
-export const STAFF_SUPPORT_CONTACT = "Michael@airsoftatlas.app";
+export const STAFF_AGREEMENT_VERSION = "2027-01-01";
+export const STAFF_SUPPORT_CONTACT = "support@airsoftatlas.app";
 
 export function staffAgreementText(fieldNames) {
   const list = (fieldNames || []).filter(Boolean);
@@ -264,11 +279,11 @@ Information about minors is especially sensitive. Only look at it when you need 
 Your Atlas login is for you only. Don't share it or let anyone else check players in under your account. Every check-in records who did it.
 
 6. Access can end at any time
-${field} can remove your staff access at any time, and it ends immediately. Access also only works around event days.
+${field} can remove your staff access at any time, and it ends immediately. Access also only works around event days. Atlas may also suspend your access if it believes player information has been misused.
 
 7. Report problems
 If you think player information has been seen or shared by someone who shouldn't have it, tell ${field} and Atlas right away at ${STAFF_SUPPORT_CONTACT}.
 
 8. Atlas's terms still apply
-This agreement is in addition to Atlas's Terms of Service and Privacy Policy.`;
+This agreement is in addition to Atlas's Terms of Use and Privacy Policy.`;
 }
