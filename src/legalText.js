@@ -4,8 +4,9 @@
 // atlas-owners-app and atlas-major-app; change both together.
 // Before this ships, fill every "[FILL IN: ...]" below (legal-notice address,
 // county, waiver retention period, organizer insurance), make sure
-// support@airsoftatlas.app exists, and build the Deactivate / Delete my
-// account options and purge job that Privacy section 5 describes. Bump
+// support@airsoftatlas.app exists (Privacy section 5 sends Deactivate
+// requests there; Atlas handles them by hand, and Delete Account lives in the
+// Field Owner app's Settings). Bump
 // CURRENT_TERMS_VERSION whenever the text changes meaningfully — that
 // forces every existing owner to re-accept before they can keep using the
 // app, the same way a first-time signup does. Separate from the player
@@ -81,7 +82,7 @@ To operate the app's core features, display your field's listing to players, and
 Player names and waiver signatures tied to your events are shown to you as the field owner. Your field's public listing (name, hours, amenities, photos) is visible to all players using the Atlas player app. Atlas runs on Google Firebase, uses Stripe for payment processing and Resend for email; they process and store data as our service providers. We do not sell your personal information or your players' information.
 
 5. Data Retention & Deletion
-You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
+You have two choices. To delete your account, use Delete Account in Settings in the Atlas Field Owner app, or email support@airsoftatlas.app; we erase your account and its information within 30 days. If you'd rather step away without deleting, email support@airsoftatlas.app and we'll deactivate your account instead: we hide it and keep your information for 12 months in case you come back, and if you don't come back within 12 months, we delete it permanently. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
 
 6. Your Rights
 You can ask us for a copy of your information, or ask us to correct or delete it, by emailing support@airsoftatlas.app. We'll respond within 45 days. You can also change most of it directly in the app.
@@ -202,7 +203,7 @@ To operate the app's core features, display your events to players, and give you
 Player names and waiver signatures tied to your events are shown to you as the organizer. Your public event listings (title, date, venue, address, price, photos) are visible to all players using the Atlas player app. Atlas runs on Google Firebase, uses Stripe for payment processing and Resend for email; they process and store data as our service providers. We do not sell your personal information or your players' information.
 
 5. Data Retention & Deletion
-You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
+You have two choices. To delete your account, use Delete Account in Settings in the Atlas Field Owner app, or email support@airsoftatlas.app; we erase your account and its information within 30 days. If you'd rather step away without deleting, email support@airsoftatlas.app and we'll deactivate your account instead: we hide it and keep your information for 12 months in case you come back, and if you don't come back within 12 months, we delete it permanently. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
 
 6. Your Rights
 You can ask us for a copy of your information, or ask us to correct or delete it, by emailing support@airsoftatlas.app. We'll respond within 45 days. You can also change most of it directly in the app.
