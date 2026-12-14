@@ -3505,7 +3505,9 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
   // events saved with the old "$" default too), unchecked for a brand
   // new event so an owner has to consciously opt into free rather than
   // silently getting it by leaving a field untouched.
-  const [isFreeEvent, setIsFreeEvent] = useState(!!existing && isBlankPriceText(existing?.price));
+  // priceTBD events (listed before the owner set a price) start unticked,
+  // so saving one as free is a deliberate choice, not a default.
+  const [isFreeEvent, setIsFreeEvent] = useState(!!existing && !existing.priceTBD && isBlankPriceText(existing?.price));
   const priceBeforeFreeToggle = React.useRef(price);
   const toggleFreeEvent = (checked) => {
     setIsFreeEvent(checked);
@@ -3801,6 +3803,14 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     endTime: endTime || null,
     briefingTime: briefingTime || null,
     price: isFreeEvent ? null : (price || null),
+    // priceTBD (2026-12-14): set on events Atlas listed before the owner
+    // chose a price; the player app keeps booking closed while it's true.
+    // Cleared once the owner saves a price, a priced option, or ticks Free.
+    ...(existing?.priceTBD ? {
+      priceTBD: !(isFreeEvent || !isBlankPriceText(price)
+        || priceOptionsChoices.some((c) => c.label.trim() && c.price.trim())
+        || groups.some((g) => g.choices.some((c) => c.label.trim() && (parsePrice(c.price) || 0) > 0))),
+    } : {}),
     // Only kept alongside a real numeric prepay price — a free event or a
     // "Price varies" text price has no prepay/day-of split to make.
     dayOfPrice: !isFreeEvent && parsePrice(price) !== null && hasDayOfPrice ? dayOfPrice.trim() : null,
@@ -4123,6 +4133,11 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
 
         {step === 1 && (<>
         <Eyebrow>Pricing & Capacity</Eyebrow>
+        {existing?.priceTBD && (
+          <p className="text-[12px] mb-3" style={{ ...body, color: T.ashDim }}>
+            Atlas listed this event for you without a price, so players can't book it yet. Add the entry cost (or tick free) and save to open booking.
+          </p>
+        )}
         <label className="flex items-center gap-2 mb-3 text-[12px]" style={{ ...body, color: T.ashDim }}>
           <input type="checkbox" checked={isFreeEvent} onChange={(e) => toggleFreeEvent(e.target.checked)} />
           This is a free event (no entry fee)
