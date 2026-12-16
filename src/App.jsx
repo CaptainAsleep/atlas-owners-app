@@ -6082,7 +6082,7 @@ function OwnerBottomNav({ active, onNavigate, onScan }) {
 }
 
 /* ---------- Events hub (top-level tab — all events across every claimed field) ---------- */
-function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartNewEvent, onEditEvent, onOpenOverview, onOpenRoster, onOpenHosted, onOpenCheckIn, deleteEvent, restoreEvent, duplicateEvent, updateEvent, profile, isOrganizer }) {
+function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartNewEvent, onEditEvent, onOpenOverview, onOpenRoster, onOpenHosted, onOpenCheckIn, deleteEvent, restoreEvent, duplicateEvent, updateEvent, profile, isOrganizer , selectedId = null }) {
   const [tab, setTab] = useState("upcoming");
   const [searchQuery, setSearchQuery] = useState("");
   const [pickerFieldId, setPickerFieldId] = useState(myFields[0]?.id || null);
@@ -6292,7 +6292,7 @@ function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartN
             filtered.map((ev) => {
               const muted = ev.draft || ev.deleted || ev.canceled;
               return (
-                <div key={ev.id} className="relative" style={{ background: T.panel, border: `1px ${ev.draft ? "dashed" : "solid"} ${T.line}`, borderRadius: T.rCard }}>
+                <div key={ev.id} className="relative" style={{ background: T.panel, border: `1px ${ev.draft ? "dashed" : "solid"} ${ev.id === selectedId ? T.accent : T.line}`, borderRadius: T.rCard }}>
                   <button onClick={() => (ev._hosted ? onOpenHosted(ev) : onOpenOverview(fieldFor(ev), ev))} className="w-full text-left transition-transform duration-100 active:scale-[0.99]" style={{ padding: "12px 56px 14px 12px" }}>
                     <span className="flex items-center gap-3">
                       <DateBlock date={ev.date} muted={muted} />
@@ -8631,6 +8631,7 @@ export default function App() {
   const { fields: pendingFields, pendingLoading } = useMyPendingClaims(user?.uid);
   const { claimField, requestClaimCode, verifyWebsiteClaim, requestEmailClaim, verifyEmailClaim, updateFieldProfile } = useFieldActions();
 
+  const isDesktop = useIsDesktop();
   const [activeTab, setActiveTab] = useState("dashboard"); // dashboard | events | analytics | roster | settings
   // Daylight mode: light, high-contrast palette for check-in outdoors.
   // Remembered on this device. applyPalette runs during render, before any
@@ -8734,7 +8735,7 @@ export default function App() {
   // An organizer's Major at this owner's field: the editor, greyed out.
   const openHostedEvent = (ev) => { setActiveFieldId(null); setEditingEvent(ev); setNewEventVenue(false); setEditReadOnly(true); setOverlay("eventEdit"); };
   const openVenueEventEdit = () => { setActiveFieldId(null); setEditingEvent(null); setNewEventVenue(true); setOverlay("eventEdit"); };
-  const openEventOverview = (field, ev) => { setActiveFieldId(field ? field.id : null); setEditingEvent(ev); setOverlay("eventOverview"); };
+  const openEventOverview = (field, ev) => { setActiveFieldId(field ? field.id : null); setEditingEvent(ev); setOverlay("eventOverview"); if (isDesktop) setActiveTab("events"); };
   // One entry point for every "create event" button.
   const startNewEvent = () => {
     if (hasFields) openEventEdit(myFields[0], null);
@@ -8759,7 +8760,6 @@ export default function App() {
   const closeOverlay = () => setOverlay(null);
   // Desktop left rail (2026-12-16): always on screen, so it can be clicked from
   // an open screen too. Leaving an editor asks first, like its own Back.
-  const isDesktop = useIsDesktop();
   const railNavigate = (tab) => {
     if ((overlay === "eventEdit" || overlay === "fieldEdit") && !window.confirm("Leave this screen? Changes you haven't saved will be lost.")) return;
     setOverlay(null);
@@ -8797,6 +8797,33 @@ export default function App() {
   }
 
   let content;
+  // Events hub as a function (2026-12-16): the desktop split shows it beside
+  // the open event.
+  const eventsHubEl = (selectedId) => (
+    <EventsHubScreen
+      myFields={myFields}
+      // Organizers' Majors at this owner's fields are listed too, marked
+      // _hosted: read-only, with roster/check-in when the venue checks in.
+      events={[...(allMyEvents || []), ...hostedEvents.map((e) => ({ ...e, _hosted: true }))]}
+      eventsLoading={allMyEventsLoading}
+      isFieldOwner={isFieldOwner}
+      isOrganizer={isOrganizer}
+      onOpenHosted={openHostedEvent}
+      onOpenCheckIn={openCheckInFor}
+      onNewEvent={(field) => (field ? openEventEdit(field, null) : startNewEvent())}
+      onStartNewEvent={startNewEvent}
+      onClaimField={openClaim}
+      onEditEvent={openEventEdit}
+      onOpenOverview={openEventOverview}
+      onOpenRoster={openRoster}
+      deleteEvent={deleteEvent}
+      restoreEvent={restoreEvent}
+      duplicateEvent={duplicateEvent}
+      updateEvent={updateEvent}
+      profile={profile}
+      selectedId={selectedId}
+    />
+  );
   let showNav = false;
 
   if (!user) {
@@ -9021,30 +9048,7 @@ export default function App() {
   } else {
     showNav = true;
     if (activeTab === "events") {
-      content = (
-        <EventsHubScreen
-          myFields={myFields}
-          // Organizers' Majors at this owner's fields are listed too, marked
-          // _hosted: read-only, with roster/check-in when the venue checks in.
-          events={[...(allMyEvents || []), ...hostedEvents.map((e) => ({ ...e, _hosted: true }))]}
-          eventsLoading={allMyEventsLoading}
-          isFieldOwner={isFieldOwner}
-          isOrganizer={isOrganizer}
-          onOpenHosted={openHostedEvent}
-          onOpenCheckIn={openCheckInFor}
-          onNewEvent={(field) => (field ? openEventEdit(field, null) : startNewEvent())}
-          onStartNewEvent={startNewEvent}
-          onClaimField={openClaim}
-          onEditEvent={openEventEdit}
-          onOpenOverview={openEventOverview}
-          onOpenRoster={openRoster}
-          deleteEvent={deleteEvent}
-          restoreEvent={restoreEvent}
-          duplicateEvent={duplicateEvent}
-          updateEvent={updateEvent}
-          profile={profile}
-        />
-      );
+      content = eventsHubEl(null);
     } else if (activeTab === "analytics") {
       content = (
         <AnalyticsSuite
@@ -9113,6 +9117,27 @@ export default function App() {
     }
   }
 
+  // Desktop Events (2026-12-16): the list on the left, the open event on the right.
+  let desktopWide = showNav && activeTab === "dashboard";
+  if (isDesktop && activeTab === "events" && (showNav || overlay === "eventOverview")) {
+    const paneOpen = overlay === "eventOverview";
+    content = (
+      <div className="h-full flex">
+        <div className="h-full flex-shrink-0 relative" style={{ width: 400, borderRight: `1px solid ${T.line}` }}>{eventsHubEl(paneOpen ? editingEvent?.id : null)}</div>
+        <div className="h-full flex-1 min-w-0 relative">
+          {paneOpen ? <div className="h-full relative mx-auto" style={{ maxWidth: 880 }}>{content}</div> : (
+            <div className="h-full flex flex-col items-center justify-center text-center px-8" style={{ background: T.void }}>
+              <Calendar size={28} color={T.ashFaint} />
+              <div className="text-[20px] font-bold uppercase mt-3" style={{ ...cond, color: T.ash }}>Pick an event</div>
+              <div className="text-[13px] mt-1" style={{ ...body, color: T.ashDim }}>Its bookings, waivers, pricing and roster open here.</div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+    desktopWide = true;
+  }
+
   return (
     <div
       className="w-full flex flex-col app-shell-height"
@@ -9123,7 +9148,7 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <OwnerSideRail active={showNav ? activeTab : null} onNavigate={railNavigate} onScan={handleNavScan} profile={profile} />
           <div className="flex-1 min-w-0 relative">
-            {showNav && activeTab === "dashboard" ? content : <div className="h-full relative mx-auto" style={{ maxWidth: 760 }}>{content}</div>}
+            {desktopWide ? content : <div className="h-full relative mx-auto" style={{ maxWidth: 760 }}>{content}</div>}
             {needRefresh && <UpdateAvailableToast onRefresh={refreshNow} />}
           </div>
         </div>
