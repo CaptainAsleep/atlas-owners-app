@@ -3459,6 +3459,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
 // The mode is fixed for an event's life — isMajor/fieldId/hostOwnerId are
 // immutable in the Firestore rules.
 function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, readOnly = false, onOpenRoster, onOpenCheckIn, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields , onPublished, onOpenStaff }) {
+  const isDesktop = useIsDesktop();
   // Step-by-step layout (2026-11 redesign). Every field still lives in this
   // one component's state, so moving between steps never loses anything.
   const EDIT_STEPS = ["Basics", "Tickets", "Details", "Review"];
@@ -3941,7 +3942,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     ["Waiver", String(waiverText || "").trim() ? "Yes" : "None"],
     ["Check-in patch", patchImageUrl ? "Yes" : "None"],
   ];
-  return (
+  const editorView = (
     <div className="h-full relative">
     <div ref={editorScrollRef} className="h-full overflow-y-auto overflow-x-hidden" style={{ ...flatBg, paddingBottom: 120 }}>
       <div className="flex items-center gap-2 px-3 pt-3">
@@ -3961,7 +3962,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         )}
       </div>
 
-      <div className="grid gap-1.5 px-5 pt-4" style={{ gridTemplateColumns: `repeat(${EDIT_STEPS.length}, minmax(0, 1fr))` }}>
+      <div className="grid gap-1.5 px-5 pt-4 lg:hidden" style={{ gridTemplateColumns: `repeat(${EDIT_STEPS.length}, minmax(0, 1fr))` }}>
         {EDIT_STEPS.map((label, i) => (
           <button key={label} onClick={() => setStep(i)} className="text-left" style={{ minHeight: 36 }} aria-current={step === i ? "step" : undefined}>
             <div style={{ height: 4, borderRadius: 2, background: i <= step ? T.accent : T.line }} />
@@ -4483,6 +4484,28 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         </button>
       )}
     </div>
+    </div>
+  );
+  // Desktop (2026-12-16): steps in a list on the left, the step in the
+  // middle, and on Teams a live preview of the player's picker on the right.
+  if (!isDesktop) return editorView;
+  return (
+    <div className="h-full flex">
+      <nav aria-label="Editor steps" className="h-full overflow-y-auto flex-shrink-0" style={{ width: 250, borderRight: `1px solid ${T.line}`, padding: "28px 16px" }}>
+        <div className="text-[10px] font-semibold uppercase" style={{ ...mono, letterSpacing: "0.12em", color: T.accent }}>{existing ? "Edit event" : "New event"}</div>
+        <div className="text-[24px] font-bold leading-tight mt-1 mb-5 break-words" style={{ ...cond, color: T.ash }}>{title || "Untitled event"}</div>
+        <ol className="flex flex-col gap-1" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {EDIT_STEPS.map((label, i) => (
+            <li key={label}>
+              <button onClick={() => setStep(i)} aria-current={step === i ? "step" : undefined} className="w-full flex items-center gap-3 text-left text-[14px]" style={{ ...body, minHeight: 44, padding: "0 10px", borderRadius: 10, background: step === i ? T.tint : "transparent", color: step === i ? T.accent : i < step ? T.ash : T.ashDim, fontWeight: step === i ? 600 : 400 }}>
+                <span className="flex items-center justify-center flex-shrink-0 text-[12px] font-semibold" style={{ ...mono, width: 24, height: 24, borderRadius: 999, background: i < step ? T.good : i === step ? T.accent : T.panelAlt, color: i <= step ? T.onAccent : T.ashDim }}>{i < step ? "\u2713" : i + 1}</span>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <div className="h-full flex-1 min-w-0 relative"><div className="h-full relative mx-auto" style={{ maxWidth: 760 }}>{editorView}</div></div>
     </div>
   );
 }
@@ -9122,7 +9145,7 @@ export default function App() {
   }
 
   // Desktop Events (2026-12-16): the list on the left, the open event on the right.
-  let desktopWide = showNav && activeTab === "dashboard";
+  let desktopWide = (showNav && activeTab === "dashboard") || overlay === "eventEdit";
   if (isDesktop && activeTab === "events" && (showNav || overlay === "eventOverview")) {
     const paneOpen = overlay === "eventOverview";
     content = (
