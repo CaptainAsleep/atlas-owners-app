@@ -3,8 +3,7 @@ import {
   Shield, LogOut, ChevronLeft, ChevronRight, Search, Plus, Trash2, Check, Ban,
   ArrowRight, Calendar, MapPin, Copy, FileSignature, Image as ImageIcon, TrendingUp,
   Settings, Users, LayoutDashboard, Pencil, QrCode, X, RotateCcw, ExternalLink, PartyPopper, Ticket, Share2,
-  Home, Menu, ScanLine, Sun, Moon, MoreHorizontal,
-} from "lucide-react";
+  Home, Menu, ScanLine, Sun, Moon, MoreHorizontal, BarChart3,} from "lucide-react";
 import QRCode from "qrcode";
 import { useOwnerAuth } from "./hooks/useOwnerAuth";
 import { CURRENT_TERMS_VERSION, TERMS_OF_USE, PRIVACY_POLICY, EULA, ORGANIZER_TERMS_VERSION, ORGANIZER_TERMS_OF_USE, ORGANIZER_PRIVACY_POLICY, ORGANIZER_EULA, STAFF_AGREEMENT_VERSION, staffAgreementText } from "./legalText";
@@ -965,7 +964,7 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
 
   return (
     <div className="h-full overflow-y-auto" style={{ ...flatBg, paddingBottom: 120 }}>
-      <div className="px-5 pt-6 pb-2 flex items-center gap-3">
+      <div className="px-5 pt-6 pb-2 flex items-center gap-3 lg:px-8 lg:pt-8 lg:pb-4 lg:max-w-[1280px] lg:mx-auto">
         <div className="flex-1 min-w-0">
           <div className="text-[10px] font-semibold uppercase leading-none" style={{ ...mono, color: T.accent, letterSpacing: "0.1em" }}>{APP_LABEL}</div>
           <div className="text-[28px] font-bold uppercase leading-none truncate mt-1.5" style={{ ...cond, color: T.ash }}>{headerName}</div>
@@ -977,7 +976,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
         )}
       </div>
 
-      <div className="px-4">
+      <div className="px-4 lg:px-8 lg:grid lg:grid-cols-3 lg:gap-x-5 lg:gap-y-6 lg:grid-flow-row-dense lg:items-start lg:max-w-[1280px] lg:mx-auto">
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0 lg:col-span-2">
         {/* Next event */}
         {(myFields.length > 0 || isOrganizer) && (
           eventsLoading ? (
@@ -1047,6 +1047,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           )
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0 lg:row-span-2">
         {/* Needs attention */}
         {attention.length > 0 && (
           <>
@@ -1080,6 +1082,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0">
         {/* Majors run by organizers at this owner's field (read-only here) */}
         {hostedEvents.filter((ev) => (ev.endDate || ev.date || "") >= localDateStr()).length > 0 && (
           <>
@@ -1099,6 +1103,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0">
         {/* Coming up after the next one */}
         {upcoming.length > 1 && (
           <>
@@ -1120,6 +1126,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0">
         {(myFields.length > 0 || isOrganizer) && (
           <button onClick={onOpenAnalytics} className="w-full mt-4 flex items-center gap-3 text-left transition-transform duration-100 active:scale-[0.98]" style={{ ...card, padding: "12px 14px", minHeight: 60 }}>
             <span className="flex items-center justify-center flex-shrink-0" style={{ width: 36, height: 36, borderRadius: 10, background: T.panelAlt }}>
@@ -1133,6 +1141,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </button>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0">
         {/* Recent activity */}
         {!activityLoading && activity.length > 0 && (
           <>
@@ -1162,6 +1172,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0 lg:col-span-3">
         {/* Fields */}
         {showFieldsSection && (
           <>
@@ -1196,6 +1208,7 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
             )}
           </>
         )}
+        </div>
       </div>
 
       {selectedActivity && (
@@ -5974,6 +5987,59 @@ function ManualCheckInModal({ event, bookings, signatures, onClose }) {
   );
 }
 
+/* ---------- Desktop (2026-12-16) ----------
+   At 1024px and wider the bottom nav becomes a left rail and the Ops Board
+   becomes a grid. Phones and tablets keep the phone layout untouched. */
+const DESKTOP_QUERY = "(min-width: 1024px)";
+function useIsDesktop() {
+  const [is, setIs] = useState(() => typeof window !== "undefined" && window.matchMedia ? window.matchMedia(DESKTOP_QUERY).matches : false);
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia(DESKTOP_QUERY);
+    const on = () => setIs(mq.matches);
+    on();
+    mq.addEventListener ? mq.addEventListener("change", on) : mq.addListener(on);
+    return () => (mq.removeEventListener ? mq.removeEventListener("change", on) : mq.removeListener(on));
+  }, []);
+  return is;
+}
+
+// Same tabs as the bottom nav, plus Analytics, which on phones is a row on Home.
+function OwnerSideRail({ active, onNavigate, onScan, profile }) {
+  const tabs = [
+    { key: "dashboard", label: "Home", icon: Home },
+    { key: "events", label: "Events", icon: Calendar },
+    { key: "roster", label: "Roster", icon: Users },
+    { key: "analytics", label: "Analytics", icon: BarChart3 },
+    { key: "settings", label: "Settings", icon: Menu },
+  ];
+  return (
+    <nav aria-label="Main" className="flex-shrink-0 flex flex-col gap-1.5 overflow-y-auto" style={{ width: 232, background: T.panel, borderRight: `1px solid ${T.line}`, padding: "24px 14px" }}>
+      <div className="flex items-center gap-2.5" style={{ padding: "0 8px 18px" }}>
+        <div className="flex items-center justify-center flex-shrink-0" style={{ width: 34, height: 34, borderRadius: 10, background: T.accent }}>
+          <span className="text-[20px] font-bold" style={{ ...cond, color: T.onAccent }}>A</span>
+        </div>
+        <div className="min-w-0">
+          <div className="text-[18px] font-bold uppercase leading-none" style={{ ...cond, color: T.ash, letterSpacing: "0.02em" }}>{APP_LABEL}</div>
+          {profile?.name && <div className="text-[12px] truncate mt-1" style={{ ...body, color: T.ashDim }}>{profile.name}</div>}
+        </div>
+      </div>
+      <button onClick={onScan} className="flex items-center justify-center gap-2 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, height: 44, borderRadius: 12, background: T.accent, color: T.onAccent, marginBottom: 14 }}>
+        <ScanLine size={18} strokeWidth={2.2} /> Scan tickets
+      </button>
+      {tabs.map((t) => {
+        const Icon = t.icon;
+        const isActive = active === t.key;
+        return (
+          <button key={t.key} onClick={() => onNavigate(t.key)} aria-current={isActive ? "page" : undefined} className="flex items-center gap-3 text-left text-[14px] transition-colors duration-100" style={{ ...body, height: 44, padding: "0 12px", borderRadius: 10, background: isActive ? T.tint : "transparent", color: isActive ? T.accent : T.ash, fontWeight: isActive ? 600 : 400 }}>
+            <Icon size={18} strokeWidth={2} /> {t.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 /* ---------- Bottom nav ---------- */
 // Five equal columns. The center slot is Scan: it opens the camera for
 // today's event, or the Roster tab to pick one. The active tab gets a tinted
@@ -8691,6 +8757,14 @@ export default function App() {
     openCheckInFor(pick);
   };
   const closeOverlay = () => setOverlay(null);
+  // Desktop left rail (2026-12-16): always on screen, so it can be clicked from
+  // an open screen too. Leaving an editor asks first, like its own Back.
+  const isDesktop = useIsDesktop();
+  const railNavigate = (tab) => {
+    if ((overlay === "eventEdit" || overlay === "fieldEdit") && !window.confirm("Leave this screen? Changes you haven't saved will be lost.")) return;
+    setOverlay(null);
+    setActiveTab(tab);
+  };
   // Staff controls (2026-11-29): an event's crew page. A field event uses
   // that field's crew; an organizer's Major at this owner's field uses this
   // field's crew as the venue crew.
@@ -9045,11 +9119,21 @@ export default function App() {
       style={{ background: T.void }}
     >
       <style>{FONTS}</style>
+      {isDesktop ? (
+        <div className="flex-1 min-h-0 flex">
+          <OwnerSideRail active={showNav ? activeTab : null} onNavigate={railNavigate} onScan={handleNavScan} profile={profile} />
+          <div className="flex-1 min-w-0 relative">
+            {showNav && activeTab === "dashboard" ? content : <div className="h-full relative mx-auto" style={{ maxWidth: 760 }}>{content}</div>}
+            {needRefresh && <UpdateAvailableToast onRefresh={refreshNow} />}
+          </div>
+        </div>
+      ) : (
       <div className="flex-1 min-h-0 relative">
         {content}
         {showNav && <OwnerBottomNav active={activeTab} onNavigate={setActiveTab} onScan={handleNavScan} />}
         {needRefresh && <UpdateAvailableToast onRefresh={refreshNow} />}
       </div>
+      )}
     </div>
   );
 }
