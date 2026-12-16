@@ -8632,6 +8632,8 @@ export default function App() {
   const { claimField, requestClaimCode, verifyWebsiteClaim, requestEmailClaim, verifyEmailClaim, updateFieldProfile } = useFieldActions();
 
   const isDesktop = useIsDesktop();
+  // Desktop roster (2026-12-16): the scanner docks beside the roster.
+  const [deskScan, setDeskScan] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard"); // dashboard | events | analytics | roster | settings
   // Daylight mode: light, high-contrast palette for check-in outdoors.
   // Remembered on this device. applyPalette runs during render, before any
@@ -8758,11 +8760,13 @@ export default function App() {
     openCheckInFor(pick);
   };
   const closeOverlay = () => setOverlay(null);
+  useEffect(() => { if (overlay !== "roster" && overlay !== "checkIn") setDeskScan(false); }, [overlay]);
   // Desktop left rail (2026-12-16): always on screen, so it can be clicked from
   // an open screen too. Leaving an editor asks first, like its own Back.
   const railNavigate = (tab) => {
     if ((overlay === "eventEdit" || overlay === "fieldEdit") && !window.confirm("Leave this screen? Changes you haven't saved will be lost.")) return;
     setOverlay(null);
+    setDeskScan(false);
     setActiveTab(tab);
   };
   // Staff controls (2026-11-29): an event's crew page. A field event uses
@@ -9133,6 +9137,52 @@ export default function App() {
             </div>
           )}
         </div>
+      </div>
+    );
+    desktopWide = true;
+  }
+
+  // Desktop roster (2026-12-16): roster on the left, scanner docked on the right.
+  // The camera starts only when asked (Start check-in, Start scanning, or the
+  // rail's Scan button), and scans show up in the roster as they land.
+  if (isDesktop && rosterEvent && (overlay === "roster" || overlay === "checkIn")) {
+    const scanning = overlay === "checkIn" || deskScan;
+    const stopScan = () => { setDeskScan(false); if (overlay === "checkIn") setOverlay("roster"); };
+    content = (
+      <div className="h-full flex">
+        <div className="h-full flex-1 min-w-0 relative">
+          <div className="h-full relative mx-auto" style={{ maxWidth: 900 }}>
+            <RosterScreen
+              event={rosterEvent}
+              onBack={closeOverlay}
+              onOpenCheckIn={() => setDeskScan(true)}
+              banned={banned}
+              bannedLoading={bannedLoading}
+              banPlayer={banPlayer}
+              unbanPlayer={unbanPlayer}
+              profile={profile}
+              // An organizer's Major at this owner's field: the staff view (no
+              // money, bans or exports) — it's the organizer's event.
+              staffMode={rosterEvent.isMajor === true && rosterEvent.hostOwnerId !== user?.uid}
+            />
+          </div>
+        </div>
+        <aside aria-label="Scanner" className="h-full flex-shrink-0 relative" style={{ width: 400, borderLeft: `1px solid ${T.line}`, background: T.panel }}>
+          {scanning ? (
+            <CheckInScreen key={rosterEvent.id} event={rosterEvent} onBack={stopScan} />
+          ) : (
+            <div className="h-full flex flex-col" style={{ padding: "28px 22px" }}>
+              <div className="text-[22px] font-bold uppercase leading-none" style={{ ...cond, color: T.ash }}>Scan tickets</div>
+              <div className="mt-5 flex items-center justify-center" style={{ aspectRatio: "1 / 1", borderRadius: T.rHero, background: T.void, border: `1px solid ${T.line}` }}>
+                <ScanLine size={56} color={T.ashFaint} strokeWidth={1.5} />
+              </div>
+              <div className="text-[13px] mt-4 text-center" style={{ ...body, color: T.ashDim }}>Turn on this computer's camera to scan tickets here. The roster stays open and updates as players check in.</div>
+              <button onClick={() => setDeskScan(true)} className="mt-4 flex items-center justify-center gap-2 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 48, borderRadius: 12, background: T.accent, color: T.onAccent }}>
+                <ScanLine size={18} strokeWidth={2.2} /> Start scanning
+              </button>
+            </div>
+          )}
+        </aside>
       </div>
     );
     desktopWide = true;
