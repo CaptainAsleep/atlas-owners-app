@@ -361,8 +361,10 @@ export async function loadPackCheck(eventId, uid) {
   const res = await httpsCallable(functions, "getPackCheck")({ eventId, uid });
   return res.data;
 }
-export async function savePackCheck(eventId, uid, attendeeKey, status, missing = []) {
-  const res = await httpsCallable(functions, "recordPackCheck")({ eventId, uid, attendeeKey, status, missing });
+// 2026-12-18 rework: sends the green (seen) required items; `missing` too,
+// so a server that hasn't been redeployed yet still records it correctly.
+export async function savePackCheck(eventId, uid, attendeeKey, status, verified = [], missing = []) {
+  const res = await httpsCallable(functions, "recordPackCheck")({ eventId, uid, attendeeKey, status, verified, missing });
   return res.data;
 }
 

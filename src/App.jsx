@@ -8392,28 +8392,33 @@ function PackCheckScreen({ event, onBack }) {
   const { bookings, bookingsLoading } = useEventBookings(event.id);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null); // booking
-  const list = bookings
+  // 2026-12-18 (Michael): check-in comes first and the gear check later in
+  // the day, so only checked-in players are listed.
+  const arrived = bookings.filter((b) => b.checkedIn);
+  const list = arrived
     .filter((b) => !q.trim() || String(b.callsign || "").toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => String(a.callsign || "").localeCompare(String(b.callsign || "")));
   return (
     <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
       <StaffHeader title="Pack List" sub={event.title} onBack={onBack} />
       <div className="px-6 pt-4">
-        <div className="mb-3 flex items-center gap-2 px-3" style={{ ...staffCard(), minHeight: 44 }}>
+        <div className="mb-3 flex items-center gap-2 px-3" style={{ ...staffCard(), minHeight: 48 }}>
           <Search size={15} color={T.ashFaint} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search callsign" className="flex-1 bg-transparent outline-none text-[14px]" style={{ ...body, color: T.ash }} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search callsign" className="flex-1 bg-transparent outline-none text-[15px]" style={{ ...body, color: T.ash }} />
         </div>
         {bookingsLoading ? (
           <div className="text-[13px] py-6 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+        ) : arrived.length === 0 ? (
+          <p className="text-[13px]" style={{ ...body, color: T.ashFaint }}>Players show up here once they're checked in.</p>
         ) : list.length === 0 ? (
-          <p className="text-[12px]" style={{ ...body, color: T.ashFaint }}>No players found.</p>
+          <p className="text-[13px]" style={{ ...body, color: T.ashFaint }}>No checked-in players match that.</p>
         ) : list.map((b) => (
-          <button key={b.uid || b.id} onClick={() => setOpen(b)} className="w-full mb-2 p-3 flex items-center justify-between text-left" style={staffCard()}>
+          <button key={b.uid || b.id} onClick={() => setOpen(b)} className="w-full mb-2 p-4 flex items-center justify-between text-left transition-transform duration-100 active:scale-[0.98]" style={{ ...staffCard(), minHeight: 60 }}>
             <div>
-              <div className="text-[13px] font-semibold" style={{ ...body, color: T.ash }}>{b.callsign || "Player"}</div>
-              <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>{(b.attendeeCount || 1) > 1 ? `Party of ${b.attendeeCount}` : "1 player"}{b.checkedIn ? " · checked in" : ""}</div>
+              <div className="text-[15px] font-semibold" style={{ ...body, color: T.ash }}>{b.callsign || "Player"}</div>
+              <div className="text-[12px]" style={{ ...body, color: T.ashFaint }}>{(b.attendeeCount || 1) > 1 ? `Party of ${b.attendeeCount}` : "1 player"}</div>
             </div>
-            <ChevronRight size={16} color={T.ashFaint} />
+            <ChevronRight size={18} color={T.ashFaint} />
           </button>
         ))}
       </div>
@@ -8422,63 +8427,203 @@ function PackCheckScreen({ event, onBack }) {
   );
 }
 
+// Green items for a saved check record (same logic as packCheckGreens in
+// packingList.js; kept here so this shared block needs no extra import).
+// Records from before the 2026-12-18 rework have no `verified`.
+function packCheckGreensFor(reqIds, record) {
+  if (!record) return [];
+  if (Array.isArray(record.verified)) { const v = new Set(record.verified); return reqIds.filter((id) => v.has(id)); }
+  if (record.status === "passed") return reqIds;
+  if (record.status === "missing") { const m = new Set(record.missing || []); return reqIds.filter((id) => !m.has(id)); }
+  return [];
+}
+
+function packTimeLabel(value) {
+  const sec = value?._seconds ?? value?.seconds;
+  const d = typeof value === "string" ? new Date(value) : typeof sec === "number" ? new Date(sec * 1000) : null;
+  return d && !isNaN(d) ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+}
+
+// Pack List check, reworked 2026-12-18 (Michael). The player lays their gear
+// out on a tarp; staff tap each REQUIRED item they can see (big cards for
+// gloves: it turns green, tap again to undo). Pass unlocks once every
+// required item is green. Fail saves what's green, so a re-check (any staff
+// member, any phone) starts from there. Optional items aren't part of the
+// check. A faint PACKED tag means the player ticked it off in their own app;
+// it never pre-fills green. Saved only on Pass / Fail; until then the greens
+// are kept on this device. Per person: a party gets one tab per person.
 function PackCheckParty({ event, booking, onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(null);
-  const [missing, setMissing] = useState({}); // { [attendeeKey]: { [itemId]: true } }
+  const [busy, setBusy] = useState(null); // "passed" | "missing"
+  const [active, setActive] = useState(null); // attendee key
+  const [greens, setGreens] = useState({}); // { [attendeeKey]: { [itemId]: true } }
   const uid = booking.uid || booking.id;
+  const draftKey = `atlas-packcheck:${event.id}:${uid}`;
+  const readDrafts = () => {
+    try { return JSON.parse(localStorage.getItem(draftKey) || "{}") || {}; } catch { return {}; }
+  };
+  const writeDraft = (key, ids) => {
+    try {
+      const d = readDrafts();
+      if (ids) d[key] = ids; else delete d[key];
+      if (Object.keys(d).length) localStorage.setItem(draftKey, JSON.stringify(d)); else localStorage.removeItem(draftKey);
+    } catch { /* storage blocked: greens just live in memory */ }
+  };
+  const reqSections = (list) => (list?.sections || [])
+    .map((s) => ({ id: s.id, title: s.title || "", items: (s.items || []).filter((i) => i.required) }))
+    .filter((s) => s.items.length > 0);
   const load = async () => {
     setError("");
-    try { setData(await loadPackCheck(event.id, uid)); }
-    catch (err) { console.error("loadPackCheck failed:", err); setError(staffErrorMessage(err)); }
+    try {
+      const d = await loadPackCheck(event.id, uid);
+      const reqIds = reqSections(d.list).flatMap((s) => s.items.map((i) => i.id));
+      const drafts = readDrafts();
+      const next = {};
+      for (const p of d.attendees || []) {
+        const saved = drafts[p.key];
+        const ids = Array.isArray(saved) ? reqIds.filter((id) => saved.includes(id)) : packCheckGreensFor(reqIds, d.staffCheck?.[p.key]);
+        next[p.key] = Object.fromEntries(ids.map((id) => [id, true]));
+      }
+      setData(d);
+      setGreens(next);
+      setActive((a) => (a && (d.attendees || []).some((p) => p.key === a) ? a : d.attendees?.[0]?.key || null));
+      return d;
+    } catch (err) {
+      console.error("loadPackCheck failed:", err);
+      setError(staffErrorMessage(err));
+      return null;
+    }
   };
   useEffect(() => { load(); }, [event.id, uid]); // eslint-disable-line react-hooks/exhaustive-deps
-  const items = (data?.list?.sections || []).flatMap((s) => (s.items || []).map((i) => ({ ...i, section: s.title })));
-  const ordered = [...items.filter((i) => i.required), ...items.filter((i) => !i.required)];
-  const record = async (key, status) => {
-    setBusy(key); setError("");
-    try {
-      await savePackCheck(event.id, uid, key, status, Object.keys(missing[key] || {}).filter((id) => missing[key][id]));
-      await load();
-    } catch (err) { console.error("savePackCheck failed:", err); setError(staffErrorMessage(err)); }
-    finally { setBusy(null); }
+
+  const sections = reqSections(data?.list);
+  const reqIds = sections.flatMap((s) => s.items.map((i) => i.id));
+  const person = (data?.attendees || []).find((p) => p.key === active) || null;
+  const mine = (person && greens[person.key]) || {};
+  const nGreen = reqIds.filter((id) => mine[id]).length;
+  const allGreen = nGreen === reqIds.length;
+  const ticks = (person && data?.ticks?.[person.key]) || {};
+  const check = person ? data?.staffCheck?.[person.key] : null;
+  const party = data?.party || { callsign: booking.callsign || "Player", size: (data?.attendees || []).length || 1, checkedIn: !!booking.checkedIn, checkedInAt: null };
+
+  const toggle = (id) => {
+    if (!person || busy) return;
+    const cur = { ...mine };
+    if (cur[id]) delete cur[id]; else cur[id] = true;
+    setGreens((g) => ({ ...g, [person.key]: cur }));
+    writeDraft(person.key, Object.keys(cur));
   };
+  const record = async (status) => {
+    if (!person) return;
+    const key = person.key;
+    const verified = reqIds.filter((id) => mine[id]);
+    const missing = reqIds.filter((id) => !mine[id]);
+    setBusy(status); setError("");
+    try {
+      await savePackCheck(event.id, uid, key, status, verified, missing);
+      writeDraft(key, null);
+      const d = await load();
+      // Next person in the party who hasn't been checked yet.
+      const nextP = (d?.attendees || []).find((p) => p.key !== key && !d.staffCheck?.[p.key]);
+      if (nextP) setActive(nextP.key);
+    } catch (err) {
+      console.error("savePackCheck failed:", err);
+      setError(staffErrorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const checkedInTime = packTimeLabel(party.checkedInAt);
+  const checkTime = packTimeLabel(check?.at);
   return (
-    <div className="fixed inset-0 overflow-y-auto" style={{ background: T.void, zIndex: 2000 }}>
-      <StaffHeader title={booking.callsign || "Player"} sub="Pack List check" onBack={onClose} />
-      <div className="px-6 pt-4 pb-24">
-        {error && <p className="text-[12px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
+    <div className="fixed inset-0 flex flex-col" style={{ background: T.void, zIndex: 2000 }}>
+      <StaffHeader title={party.callsign} sub="Pack List check" onBack={onClose} />
+      <div className="flex-1 overflow-y-auto px-4 pt-4" style={{ paddingBottom: 120 }}>
+        {error && <p className="text-[13px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
         {!data ? (
           !error && <div className="text-[13px] py-6 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
-        ) : data.attendees.map((p) => {
-          const ticks = data.ticks?.[p.key] || {};
-          const check = data.staffCheck?.[p.key];
-          const sel = missing[p.key] || {};
-          const nSel = Object.values(sel).filter(Boolean).length;
-          return (
-            <div key={p.key} className="mb-4 p-4" style={staffCard()}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-[14px] font-semibold" style={{ ...display, color: T.ash }}>{p.name}</div>
-                {check && <Pill label={check.status === "passed" ? "Passed" : `Missing ${check.missing?.length || 0}`} tone={check.status === "passed" ? "good" : "alert"} />}
+        ) : !person ? (
+          <p className="text-[13px]" style={{ ...body, color: T.ashFaint }}>Nobody on this booking to check.</p>
+        ) : (
+          <>
+            <div className="p-4 mb-3" style={staffCard()}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[22px] font-semibold truncate" style={{ ...display, color: T.ash }}>{person.name}</div>
+                  {person.realName && <div className="text-[13px] truncate" style={{ ...body, color: T.ashDim }}>{person.realName}</div>}
+                </div>
+                {check && <Pill label={check.status === "passed" ? "Passed" : `Failed · ${check.missing?.length || 0} missing`} tone={check.status === "passed" ? "good" : "alert"} />}
               </div>
-              <div className="text-[11px] mb-2" style={{ ...body, color: T.ashFaint }}>Tap anything they don't have. ✓ = they ticked it off in the app.</div>
-              {ordered.map((i) => (
-                <button key={i.id} onClick={() => setMissing((m) => ({ ...m, [p.key]: { ...(m[p.key] || {}), [i.id]: !sel[i.id] } }))} className="w-full flex items-center justify-between py-1.5 text-left" style={{ borderBottom: `1px solid ${T.line}` }}>
-                  <span className="text-[13px]" style={{ ...body, color: sel[i.id] ? T.alert : T.ash, textDecoration: sel[i.id] ? "line-through" : "none" }}>
-                    {i.label}{i.qty ? ` · ${i.qty}` : ""}{i.required ? "" : <span style={{ color: T.ashFaint }}> (optional)</span>}
-                  </span>
-                  <span className="text-[11px] flex-shrink-0 ml-2" style={{ ...mono, color: ticks[i.id] ? T.good : T.ashFaint }}>{ticks[i.id] ? "✓" : ""}</span>
-                </button>
-              ))}
-              <div className="flex gap-2 mt-3">
-                <button onClick={() => record(p.key, "passed")} disabled={busy !== null || nSel > 0} className="flex-1 py-2.5 text-[13px] font-semibold" style={{ ...body, background: T.good, color: T.onGood, borderRadius: T.rPill, opacity: busy !== null || nSel > 0 ? 0.5 : 1 }}>Passed</button>
-                <button onClick={() => record(p.key, "missing")} disabled={busy !== null || nSel === 0} className="flex-1 py-2.5 text-[13px] font-semibold" style={{ ...body, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: busy !== null || nSel === 0 ? 0.5 : 1 }}>{nSel > 0 ? `Missing ${nSel}` : "Missing items"}</button>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[12px]" style={{ ...body, color: T.ashFaint }}>
+                {person.ticket && <span>{person.ticket}</span>}
+                <span>{party.size > 1 ? `Party of ${party.size}` : "1 player"}</span>
+                <span style={{ color: party.checkedIn ? T.good : T.alert }}>{party.checkedIn ? `Checked in${checkedInTime ? ` ${checkedInTime}` : ""}` : "Not checked in"}</span>
               </div>
+              {check && (check.byName || checkTime) && (
+                <div className="text-[11px] mt-1.5" style={{ ...body, color: T.ashFaint }}>Last checked{check.byName ? ` by ${check.byName}` : ""}{checkTime ? ` at ${checkTime}` : ""}</div>
+              )}
             </div>
-          );
-        })}
+
+            {data.attendees.length > 1 && (
+              <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
+                {data.attendees.map((p) => {
+                  const st = data.staffCheck?.[p.key]?.status;
+                  const on = p.key === active;
+                  return (
+                    <button key={p.key} onClick={() => setActive(p.key)} disabled={busy !== null} className="px-4 flex items-center gap-2 flex-shrink-0 text-[14px] font-semibold" style={{ ...body, minHeight: 44, borderRadius: T.rPill, background: on ? T.ash : T.panel, color: on ? T.onAsh : T.ash, border: `1px solid ${on ? T.ash : T.line}` }}>
+                      {st && <span style={{ width: 8, height: 8, borderRadius: 4, background: st === "passed" ? T.good : T.alert }} />}
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between mb-2 px-1">
+              <span className="text-[11px] font-semibold uppercase" style={{ ...mono, color: T.ashDim, letterSpacing: "0.08em" }}>Required items</span>
+              <span className="text-[12px] font-semibold" style={{ ...mono, color: allGreen ? T.good : T.ashDim }}>{nGreen}/{reqIds.length}</span>
+            </div>
+            {reqIds.length === 0 ? (
+              <p className="text-[13px] px-1" style={{ ...body, color: T.ashFaint }}>This packing list has no required items. Tap Pass.</p>
+            ) : sections.map((s) => (
+              <div key={s.id} className="mb-3">
+                {s.title && <div className="text-[11px] uppercase mb-1.5 px-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.06em" }}>{s.title}</div>}
+                <div className="grid gap-2">
+                  {s.items.map((i) => {
+                    const on = !!mine[i.id];
+                    const said = ticks[i.id] === true;
+                    return (
+                      <button key={i.id} onClick={() => toggle(i.id)} disabled={busy !== null} aria-pressed={on} className="w-full flex items-center gap-3 px-4 py-3 text-left transition-transform duration-100 active:scale-[0.98]" style={{ minHeight: 60, borderRadius: T.rCard, background: on ? T.good : T.panel, border: `1px solid ${on ? T.good : T.line}` }}>
+                        <span className="flex items-center justify-center flex-shrink-0" style={{ width: 28, height: 28, borderRadius: 14, border: `2px solid ${on ? T.onGood : T.line}` }}>
+                          {on && <Check size={16} color={T.onGood} />}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[15px] font-semibold" style={{ ...body, color: on ? T.onGood : T.ash }}>{i.label}{i.qty ? ` · ${i.qty}` : ""}</span>
+                          {i.note && <span className="block text-[12px]" style={{ ...body, color: on ? T.onGood : T.ashFaint, opacity: on ? 0.85 : 1 }}>{i.note}</span>}
+                        </span>
+                        {said && <span className="text-[9px] font-semibold flex-shrink-0" style={{ ...mono, color: on ? T.onGood : T.ashFaint, opacity: 0.6, letterSpacing: "0.06em" }} title="The player ticked this off in their app">PACKED</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <p className="text-[11px] mt-1 px-1" style={{ ...body, color: T.ashFaint }}>Tap each item you can see. Tap again to undo. PACKED means the player ticked it off in their app.</p>
+          </>
+        )}
       </div>
+      {data && person && (
+        <div className="absolute left-0 right-0 bottom-0 px-4 pt-3 flex gap-3" style={{ background: T.void, borderTop: `1px solid ${T.line}`, paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
+          <button onClick={() => record("missing")} disabled={busy !== null || allGreen} className="flex-1 text-[16px] font-bold transition-transform duration-100 active:scale-[0.97]" style={{ ...body, minHeight: 56, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: busy !== null || allGreen ? 0.4 : 1 }}>
+            {busy === "missing" ? "Saving…" : "Fail"}
+          </button>
+          <button onClick={() => record("passed")} disabled={busy !== null || !allGreen} className="flex-1 text-[16px] font-bold transition-transform duration-100 active:scale-[0.97]" style={{ ...body, minHeight: 56, background: T.good, color: T.onGood, borderRadius: T.rPill, opacity: busy !== null || !allGreen ? 0.4 : 1 }}>
+            {busy === "passed" ? "Saving…" : "Pass"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
