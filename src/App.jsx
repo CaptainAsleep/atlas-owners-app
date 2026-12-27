@@ -10,6 +10,7 @@ import { CURRENT_TERMS_VERSION, TERMS_OF_USE, PRIVACY_POLICY, EULA, ORGANIZER_TE
 import { useMyStaffGrants, useFieldStaff, acceptStaffAgreement, runAcceptStaffInvites, staffErrorMessage, STAFF_CAP, VISIBLE_STAFF_JOBS, STAFF_JOB_LABELS, DECLINE_NOTE_MAX, cleanPerms, useCrew, inviteCrew, resendCrewInvite, removeCrewMember, cancelCrewInvite, setCrewSettings, useEventAssignments, useAssignmentsForEvents, assignmentOn, saveAssignment, setStaffNotNeeded, useMyAssignments, useEventsByIds, declineAssignment, undoDecline, staffDayOpenClient, staffDayStartedClient, loadPackCheck, savePackCheck, staffAttentionItems } from "./hooks/useStaff";
 import { useAllFields, useMyFields, useMyPendingClaims, useFieldActions, useBannedPlayers, useBanActions, useFieldShippingAddress, useShippingAddressActions } from "./hooks/useOwnerFields";
 import { useOwnerEvents, useOwnerEventActions, useAfterActionCandidate, useVenueHosting } from "./hooks/useOwnerEvents";
+import { withoutEventState } from "./lib/eventCopy";
 import { useEventWaivers, useRecentActivity, usePublicCallsigns } from "./hooks/useEventWaivers";
 import { useEventBookings, useAttendeeDetails, useEventInterestedCount, useOwnerFinancials, useOwnerReservationStats, checkInFromScan, checkInPlayer, setPaperWaiver } from "./hooks/useEventBookings";
 import { useSWUpdate } from "./hooks/useSWUpdate";
@@ -6173,7 +6174,7 @@ function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartN
 
   const handleDuplicate = async (ev) => {
     const newId = await duplicateEvent(ev);
-    onEditEvent(fieldFor(ev), { ...ev, id: newId, title: `${ev.title} (Copy)`, date: "", draft: true, ...(ev.isMajor ? { bookedCount: 0 } : {}) });
+    onEditEvent(fieldFor(ev), { ...withoutEventState(ev), id: newId, title: `${ev.title} (Copy)`, date: "", draft: true });
   };
 
   const handleNew = () => {
