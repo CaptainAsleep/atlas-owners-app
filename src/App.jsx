@@ -3552,6 +3552,9 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
   const [maxCapacity, setMaxCapacity] = useState(existing?.maxCapacity || "");
   // Ticket sales cutoff (2026-11-28): optional date + time, the event's own
   // wall clock (same as date/startTime). Empty = sell until the event ends.
+  // Hide attendance (2026-12-28): off = players don't see how many people are
+  // going (the player app's lib/attendance.js). Missing on an event = shown.
+  const [hideAttendance, setHideAttendance] = useState(existing?.hideAttendance === true);
   const [salesCloseDate, setSalesCloseDate] = useState(existing?.salesCloseDate || "");
   const [salesCloseTime, setSalesCloseTime] = useState(existing?.salesCloseTime || "23:59");
   // Rough editor-side check (no time zone math needed: both are the event's
@@ -3647,6 +3650,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     title !== snapshot.title || date !== snapshot.date || endDate !== snapshot.endDate ||
     startTime !== snapshot.startTime || endTime !== snapshot.endTime || briefingTime !== snapshot.briefingTime || price !== snapshot.price || maxCapacity !== snapshot.maxCapacity ||
     dayOfPrice !== (existing?.dayOfPrice || "") ||
+    hideAttendance !== (existing?.hideAttendance === true) ||
     salesCloseDate !== (existing?.salesCloseDate || "") ||
     (!!salesCloseDate && salesCloseTime !== (existing?.salesCloseTime || "23:59")) ||
     type !== snapshot.type || description !== snapshot.description || imageUrl !== snapshot.imageUrl ||
@@ -3858,6 +3862,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         : null;
     })(),
     maxCapacity: maxCapacity ? parseInt(maxCapacity, 10) : null,
+    hideAttendance,
     salesCloseDate: salesCloseDate || null,
     salesCloseTime: salesCloseDate ? (salesCloseTime || "23:59") : null,
     type,
@@ -3948,6 +3953,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     ["Price", isFreeEvent ? "Free" : (displayPrice(price) || "—")],
     ["Capacity", String(maxCapacity || "").trim() ? String(maxCapacity) : "No limit"],
     ["Ticket sales close", salesCloseDate && !salesCutoffIgnored ? `${salesCloseDateLabel} · ${formatTimeStr(salesCloseTime || "23:59")}` : "When the event ends"],
+    ["Who's going", hideAttendance ? "Hidden from players" : "Shown to players"],
     ["Waiver", String(waiverText || "").trim() ? "Yes" : "None"],
     ["Check-in patch", patchImageUrl ? "Yes" : "None"],
   ];
@@ -4230,6 +4236,17 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
             Sales close before game day, so the day-of price will never apply.
           </p>
         )}
+        <label className="flex items-start gap-2 text-[13px] mb-4 p-3" style={{ ...body, color: T.ash, background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
+          <input type="checkbox" className="mt-0.5" checked={!hideAttendance} onChange={(e) => setHideAttendance(!e.target.checked)} />
+          <span>
+            <span className="font-semibold">Show players who's going</span>
+            <span className="block text-[12px] mt-0.5" style={{ color: T.ashDim }}>
+              {hideAttendance
+                ? "Players won't see how many people are going or interested, or how many spots are left. They'll still see their own friends who are going, and when something is full or sold out."
+                : "Players see how many people are going and interested, and who they are. Turn this off to hide it."}
+            </span>
+          </span>
+        </label>
         {!isFreeEvent && projectedRevenue && (
           <p className="text-[12px] mb-3 -mt-1" style={{ ...body, color: T.ashDim }}>
             Projected Revenue (Gross): <span style={{ fontWeight: 600, color: T.accent }}>${projectedRevenue}</span> — entry cost × capacity, not a real payment yet
