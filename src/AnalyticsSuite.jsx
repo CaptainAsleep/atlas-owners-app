@@ -16,6 +16,7 @@
 // open — getOwnerFeedback, team names, children's ages, waivers and Pack
 // List checks. All computed here, in the browser.
 import React, { useEffect, useMemo, useState } from "react";
+import DeskSections from "./DeskSections";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { ChevronLeft, TrendingUp, TrendingDown, Minus, Info } from "lucide-react";
@@ -709,7 +710,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
     const salesSeries = timeBuckets(salesRows, (r) => r.bookedAtMs, (r) => r.heads, rangeStartMs, nowMs);
     content = (
       <>
-        <div className="grid grid-cols-2 gap-2.5 mb-5">
+        <div data-full className="grid grid-cols-2 gap-2.5 mb-5 desk-stats">
           <Stat ui={ui} label="Sold vs capacity" value={upcomingCap ? fmtPct(pct(upcomingSold, upcomingCap)) : "—"} tone="accent"
             sub={upcomingCap ? `${upcomingSold} of ${upcomingCap} spots, ${upcomingCapped.length} upcoming event${upcomingCapped.length === 1 ? "" : "s"}` : "No upcoming events with a player cap"} />
           <Stat ui={ui} label="Net revenue" value={money(totals.net)} tone="good" sub={`Your share, ${rangeLabel}`} />
@@ -824,7 +825,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
 
     content = (
       <>
-        <div className="grid grid-cols-2 gap-2.5 mb-5">
+        <div data-full className="grid grid-cols-2 gap-2.5 mb-5 desk-stats">
           <Stat ui={ui} label="Tickets sold" value={ticketsSold} sub={`${salesRows.length} booking${salesRows.length === 1 ? "" : "s"}, ${rangeLabel}`} />
           <Stat ui={ui} label="Net revenue" value={money(totals.net)} tone="good" sub="What lands in your Stripe account" />
           <Stat ui={ui} label="Avg party size" value={avgParty == null ? "—" : avgParty.toFixed(1)} sub={`${parties.length} group booking${parties.length === 1 ? "" : "s"}`} />
@@ -910,7 +911,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
         )}
 
         <Eyebrow ui={ui}>Vouchers & free entries</Eyebrow>
-        <div className="grid grid-cols-3 gap-2.5 mb-5">
+        <div data-full className="grid grid-cols-3 gap-2.5 mb-5 desk-stats">
           <Stat ui={ui} label="Paid with voucher" value={voucherRedeemed} />
           <Stat ui={ui} label="Vouchers issued" value={voucherIssued} sub="From cancellations" />
           <Stat ui={ui} label="Free bookings" value={freeBookings} />
@@ -944,7 +945,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
       <Empty ui={ui}>Page views and checkout tracking start once this update is live on the server. Interest and bookings below still work.</Empty>
     ) : (
       <>
-        <div className="grid grid-cols-2 gap-2.5 mb-3">
+        <div data-full className="grid grid-cols-2 gap-2.5 mb-3 desk-stats">
           <Stat ui={ui} label="Unique viewers" value={f.uniqueViewers} sub={`${f.views} page views`} />
           <Stat ui={ui} label="View → booking" value={fmtPct(viewConv)} tone="accent" sub={`${f.viewersWhoBooked} viewers booked`} />
           <Stat ui={ui} label="Checkouts started" value={f.checkoutsStarted} sub={`${f.checkoutsCompleted} finished paying`} />
@@ -1031,7 +1032,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
     const soloHeads = sum(salesRows.filter((r) => !r.teamId), (r) => r.heads);
     content = (
       <>
-        <div className="grid grid-cols-2 gap-2.5 mb-5">
+        <div data-full className="grid grid-cols-2 gap-2.5 mb-5 desk-stats">
           <Stat ui={ui} label="Players" value={ret.total} sub={`Booked ${rangeLabel}`} />
           <Stat ui={ui} label="Returning" value={fmtPct(ret.rate)} tone="accent" sub={`${ret.returning} came back for another event`} />
           <Stat ui={ui} label="Repeat players" value={repeaters} sub={`Of ${playerCount} who've ever booked ${scopeEvent ? "it" : "with you"}`} />
@@ -1096,7 +1097,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
           <>
             {areas.data.distanceKnown > 0 && (
               <>
-                <div className="grid grid-cols-2 gap-2.5 mb-3">
+                <div data-full className="grid grid-cols-2 gap-2.5 mb-3 desk-stats">
                   <Stat ui={ui} label="Avg distance" value={`${areas.data.avgMiles} mi`} sub="Home to the event, straight line" />
                   <Stat ui={ui} label="Within 50 mi" value={fmtPct(pct((areas.data.distance.lt25 || 0) + (areas.data.distance["25to50"] || 0), areas.data.distanceKnown))} sub={`Of ${areas.data.distanceKnown} bookings with a location`} />
                 </div>
@@ -1171,7 +1172,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
         waiverBlock = (
           <>
             <Eyebrow ui={ui}>Waivers</Eyebrow>
-            <div className="grid grid-cols-2 gap-2.5 mb-5">
+            <div data-full className="grid grid-cols-2 gap-2.5 mb-5 desk-stats">
               <Stat ui={ui} label="Bookings fully signed" value={fmtPct(pct(complete, evBookings.length))} tone="good" sub={`${complete} of ${evBookings.length}`} />
               {needEvent && <Stat ui={ui} label="Event waiver" value={ev1.size} sub="Adult signatures" />}
               {needVenue && <Stat ui={ui} label="Venue waiver" value={ven.size} sub={scopeEvent.venueWaiver?.venueName || scopeEvent.venueName || "Venue"} />}
@@ -1200,7 +1201,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
         packBlock = (
           <>
             <Eyebrow ui={ui}>Pack List</Eyebrow>
-            <div className="grid grid-cols-2 gap-2.5 mb-5">
+            <div data-full className="grid grid-cols-2 gap-2.5 mb-5 desk-stats">
               <Stat ui={ui} label="Passed gear check" value={fmtPct(pct(passed, checked))} tone="good" sub={`${passed} of ${checked} checked by staff`} />
               <Stat ui={ui} label="Packed before arriving" value={fmtPct(pct(ready, people))} sub={`${ready} of ${people} ticked every required item`} />
             </div>
@@ -1221,7 +1222,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
           <Empty ui={ui}>{scopeEvent ? (eventEndDay(scopeEvent) >= today ? "Game-day numbers fill in after the event." : "No bookings for this event.") : `No past events with bookings in the last ${rangeLabel}.`}</Empty>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-2.5 mb-5">
+            <div data-full className="grid grid-cols-2 gap-2.5 mb-5 desk-stats">
               <Stat ui={ui} label="Check-in rate" value={fmtPct(checkInRate)} tone="good" sub={`${gameCheckedIn} of ${gameRows.length} bookings`} />
               <Stat ui={ui} label="No-shows" value={noShows} tone={noShows ? "alert" : undefined} sub={fmtPct(pct(noShows, gameRows.length)) + " of bookings"} />
               <Stat ui={ui} label="Booked on game day" value={walkUps.length} sub="Walk-ups who booked at the gate" />
@@ -1281,7 +1282,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
       <Empty ui={ui}>No ratings yet. The day after each event, checked-in players are asked to rate it — their answers show up here, without names.</Empty>
     ) : (
       <>
-        <div className="grid grid-cols-2 gap-2.5 mb-5">
+        <div data-full className="grid grid-cols-2 gap-2.5 mb-5 desk-stats">
           <Stat ui={ui} label="Average rating" value={avg == null ? "—" : `${avg.toFixed(1)} ★`} tone="accent" sub={`${responses} rating${responses === 1 ? "" : "s"}`} />
           <Stat ui={ui} label="Comments" value={sum(list, (e) => e.comments.length)} sub={`${list.length} event${list.length === 1 ? "" : "s"} rated`} />
         </div>
@@ -1405,7 +1406,7 @@ export default function AnalyticsSuite({ events, eventsLoading, ui, myFields = [
     <Shell ui={ui} onBack={onBack} title={scopeEvent && initialEventId ? scopeEvent.title || "Event" : "Analytics"} subtitle={initialEventId ? "Event analytics" : null}>
       {header}
       {error && <Empty ui={ui}>Some bookings couldn't be loaded. Numbers may be incomplete.</Empty>}
-      {content}
+      <DeskSections desktop={ui.isDesktop} heads={[Eyebrow]} maxColumns={3} minWidth={380}>{content}</DeskSections>
     </Shell>
   );
 }

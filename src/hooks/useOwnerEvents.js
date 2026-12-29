@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { db } from "../lib/firebase";
+import { withoutEventState } from "../lib/eventCopy";
 
 // Every event this account runs: events at the owner's claimed field(s) AND
 // Atlas Major events they host elsewhere (hostOwnerId === uid, fieldId null).
@@ -128,11 +129,11 @@ export function useOwnerEventActions() {
   // date carried over (forces the owner to actually pick one rather than
   // accidentally publishing a duplicate with the original's old date).
   async function duplicateEvent(original) {
-    const { id, interestCount, ...rest } = original;
-    // Field events keep the original behavior. A Major copy additionally drops
-    // per-event state (bookedCount, createdAt) so the duplicate starts clean.
+    // Bookings, canceled/deleted and staffing state belong to the original.
+    // A Major copy also gets its own createdAt.
+    const { id, ...rest } = withoutEventState(original);
     if (original.isMajor) {
-      const { bookedCount, createdAt, ...majorRest } = rest;
+      const { createdAt, ...majorRest } = rest;
       const ref = doc(collection(db, "events"));
       await setDoc(ref, { ...majorRest, date: "", salesCloseDate: null, salesCloseTime: null, draft: true, title: `${original.title} (Copy)`, createdAt: serverTimestamp() });
       return ref.id;

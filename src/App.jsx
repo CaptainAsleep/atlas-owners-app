@@ -3,14 +3,14 @@ import {
   Shield, LogOut, ChevronLeft, ChevronRight, Search, Plus, Trash2, Check, Ban,
   ArrowRight, Calendar, MapPin, Copy, FileSignature, Image as ImageIcon, TrendingUp,
   Settings, Users, LayoutDashboard, Pencil, QrCode, X, RotateCcw, ExternalLink, PartyPopper, Ticket, Share2,
-  Home, Menu, ScanLine, Sun, Moon, MoreHorizontal,
-} from "lucide-react";
+  Home, Menu, ScanLine, Sun, Moon, MoreHorizontal, BarChart3,} from "lucide-react";
 import QRCode from "qrcode";
 import { useOwnerAuth } from "./hooks/useOwnerAuth";
 import { CURRENT_TERMS_VERSION, TERMS_OF_USE, PRIVACY_POLICY, EULA, ORGANIZER_TERMS_VERSION, ORGANIZER_TERMS_OF_USE, ORGANIZER_PRIVACY_POLICY, ORGANIZER_EULA, STAFF_AGREEMENT_VERSION, staffAgreementText } from "./legalText";
 import { useMyStaffGrants, useFieldStaff, acceptStaffAgreement, runAcceptStaffInvites, staffErrorMessage, STAFF_CAP, VISIBLE_STAFF_JOBS, STAFF_JOB_LABELS, DECLINE_NOTE_MAX, cleanPerms, useCrew, inviteCrew, resendCrewInvite, removeCrewMember, cancelCrewInvite, setCrewSettings, useEventAssignments, useAssignmentsForEvents, assignmentOn, saveAssignment, setStaffNotNeeded, useMyAssignments, useEventsByIds, declineAssignment, undoDecline, staffDayOpenClient, staffDayStartedClient, loadPackCheck, savePackCheck, staffAttentionItems } from "./hooks/useStaff";
 import { useAllFields, useMyFields, useMyPendingClaims, useFieldActions, useBannedPlayers, useBanActions, useFieldShippingAddress, useShippingAddressActions } from "./hooks/useOwnerFields";
 import { useOwnerEvents, useOwnerEventActions, useAfterActionCandidate, useVenueHosting } from "./hooks/useOwnerEvents";
+import { withoutEventState } from "./lib/eventCopy";
 import { useEventWaivers, useRecentActivity, usePublicCallsigns } from "./hooks/useEventWaivers";
 import { useEventBookings, useAttendeeDetails, useEventInterestedCount, useOwnerFinancials, useOwnerReservationStats, checkInFromScan, checkInPlayer, setPaperWaiver } from "./hooks/useEventBookings";
 import { useSWUpdate } from "./hooks/useSWUpdate";
@@ -19,6 +19,7 @@ import { db, storage, functions, auth } from "./lib/firebase";
 import { FIELD_RULE_TYPES, MAX_ACTIVE_FIELD_PATCHES, describeRules, loadFieldCheckins, loadHolders, patchProgressRows, patchDocRef } from "./patchProgress";
 import { httpsCallable } from "firebase/functions";
 import AnalyticsSuite from "./AnalyticsSuite";
+import DeskSections from "./DeskSections";
 import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 
@@ -133,6 +134,14 @@ function reviewYear() {
 // newsworthy right after the holidays, through most of January. The
 // recap itself stays reachable year-round from Settings; this only gates
 // the nudge, never access to the screen.
+// Year in Review is only offered when the account has at least one live
+// (published, not deleted or canceled) event dated in the review year
+// (Michael, 2026-12-16). No events, no recap, no banner, no Settings row.
+function ownerHasYearInReview(events, year = reviewYear()) {
+  const y = String(year);
+  return (events || []).some((e) => !e.draft && !e.deleted && !e.canceled && (e.endDate || e.date || "").slice(0, 4) === y);
+}
+
 function isReviewWindow() {
   const now = new Date();
   const m = now.getMonth(); // 0-11
@@ -937,7 +946,7 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
       onClick: () => onOpenEvent(afterActionBanner.event),
     });
   }
-  if (isReviewWindow()) {
+  if (isReviewWindow() && ownerHasYearInReview(events)) {
     attention.push({ key: "yir", tone: "accent", icon: Calendar, title: `Your ${reviewYear()} Year in Review is ready`, sub: "See what this year looked like", onClick: onOpenYearInReview });
   }
   if (!pendingLoading) {
@@ -957,7 +966,7 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
 
   return (
     <div className="h-full overflow-y-auto" style={{ ...flatBg, paddingBottom: 120 }}>
-      <div className="px-5 pt-6 pb-2 flex items-center gap-3">
+      <div className="px-5 pt-6 pb-2 flex items-center gap-3 lg:px-8 lg:pt-8 lg:pb-4">
         <div className="flex-1 min-w-0">
           <div className="text-[10px] font-semibold uppercase leading-none" style={{ ...mono, color: T.accent, letterSpacing: "0.1em" }}>{APP_LABEL}</div>
           <div className="text-[28px] font-bold uppercase leading-none truncate mt-1.5" style={{ ...cond, color: T.ash }}>{headerName}</div>
@@ -969,7 +978,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
         )}
       </div>
 
-      <div className="px-4">
+      <div className="px-4 lg:px-8 lg:grid lg:grid-cols-3 lg:gap-x-5 lg:gap-y-6 lg:grid-flow-row-dense lg:items-start">
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0 lg:col-span-2">
         {/* Next event */}
         {(myFields.length > 0 || isOrganizer) && (
           eventsLoading ? (
@@ -1039,6 +1049,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           )
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0 lg:row-span-2">
         {/* Needs attention */}
         {attention.length > 0 && (
           <>
@@ -1072,6 +1084,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0">
         {/* Majors run by organizers at this owner's field (read-only here) */}
         {hostedEvents.filter((ev) => (ev.endDate || ev.date || "") >= localDateStr()).length > 0 && (
           <>
@@ -1091,6 +1105,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0">
         {/* Coming up after the next one */}
         {upcoming.length > 1 && (
           <>
@@ -1112,6 +1128,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0">
         {(myFields.length > 0 || isOrganizer) && (
           <button onClick={onOpenAnalytics} className="w-full mt-4 flex items-center gap-3 text-left transition-transform duration-100 active:scale-[0.98]" style={{ ...card, padding: "12px 14px", minHeight: 60 }}>
             <span className="flex items-center justify-center flex-shrink-0" style={{ width: 36, height: 36, borderRadius: 10, background: T.panelAlt }}>
@@ -1154,6 +1172,8 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
           </>
         )}
 
+        </div>
+        <div className="empty:hidden min-w-0 lg:[&>*:first-child]:!mt-0 lg:col-span-3">
         {/* Fields */}
         {showFieldsSection && (
           <>
@@ -1168,7 +1188,7 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
                 <PrimaryButton onClick={onOpenClaim} tone="accent">Claim a field</PrimaryButton>
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2 lg:grid lg:grid-cols-3 lg:gap-3">
                 {myFields.map((f) => (
                   <button
                     key={f.id}
@@ -1188,6 +1208,7 @@ function DashboardScreen({ profile, myFields, myFieldsLoading, pendingFields, pe
             )}
           </>
         )}
+        </div>
       </div>
 
       {selectedActivity && (
@@ -1381,7 +1402,7 @@ function ClaimFieldScreen({ onBack, allFields, allFieldsLoading, ownerId, ownerE
 
   return (
     <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
-      <div className="px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
+      <div className="desk-head px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
         <button onClick={onBack} className="w-9 h-9 -ml-2 flex items-center justify-center transition-transform duration-100 active:scale-90">
           <ChevronLeft size={20} color={T.ash} />
         </button>
@@ -1545,6 +1566,7 @@ const PRESET_AMENITIES = ["Pro Shop", "Chrono Station", "HPA Refills", "Rentals 
 // a summary with real numbers, not straight into the edit form. Editing
 // lives one tap away via the pencil icon in the header.
 function FieldOverviewScreen({ field, events, eventsLoading, onBack, onEdit, onOpenEvent, onCreateEvent, onOpenCrew }) {
+  const isDesktop = useIsDesktop();
   const [showDtbQr, setShowDtbQr] = useState(false);
   const [dtbQrUrl, setDtbQrUrl] = useState(null);
   const [shareState, setShareState] = useState(null);
@@ -1580,7 +1602,7 @@ function FieldOverviewScreen({ field, events, eventsLoading, onBack, onEdit, onO
 
   return (
     <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
-      <div className="px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
+      <div className="desk-head px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
         <button onClick={onBack} className="w-9 h-9 -ml-2 flex items-center justify-center transition-transform duration-100 active:scale-90">
           <ChevronLeft size={20} color={T.ash} />
         </button>
@@ -1596,6 +1618,7 @@ function FieldOverviewScreen({ field, events, eventsLoading, onBack, onEdit, onO
       )}
 
       <div className="px-6 pt-4">
+        <DeskSections desktop={isDesktop} heads={DESK_HEADS}>
         {(() => {
           const gaps = fieldCompletenessGaps(field);
           if (gaps.length === 0) return null;
@@ -1719,6 +1742,7 @@ function FieldOverviewScreen({ field, events, eventsLoading, onBack, onEdit, onO
             )}
           </>
         )}
+        </DeskSections>
       </div>
     </div>
   );
@@ -2436,6 +2460,7 @@ function VouchersIssuedCard({ field }) {
 }
 
 function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onOpenEvents, profile }) {
+  const isDesktop = useIsDesktop();
   // Tabbed layout (2026-11 redesign): one group of settings at a time
   // instead of one very long page. All state stays in this component.
   const FIELD_SECTIONS = [["profile", "Profile"], ["rules", "Rules & gear"], ["rewards", "Rewards"], ["shipping", "Shipping"]];
@@ -2775,6 +2800,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
       </div>
 
       <div className="px-5 pt-5">
+        <DeskSections desktop={isDesktop} heads={DESK_HEADS}>
         {section === "rewards" && (<>
           <p className="text-[12px] mb-4" style={{ ...body, color: T.ashDim }}>Free-entry gifts, check-in patches and vouchers. These save as you go.</p>
           <FreeEntryGiftsCard field={field} profile={profile} />
@@ -3044,6 +3070,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
 
         {error && <p className="text-[13px] mb-2" style={{ ...body, color: T.alert }}>{error}</p>}
         {saved && !hasChanges && <p className="text-[13px] mb-2" style={{ ...body, color: T.good }}>Saved. It's live on the player app now.</p>}
+        </DeskSections>
       </div>
     </div>
     {(hasChanges || saving) && (
@@ -3114,6 +3141,7 @@ function SelectionTally({ event, bookings }) {
 }
 
 function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, allMyEvents, onOpenStaff, onOpenAnalytics }) {
+  const isDesktop = useIsDesktop();
   // Local date, not UTC: in Michigan the UTC date rolls over at 7-8 PM, which
   // used to flip an event to "past" on the evening of its own day.
   const today = localDateStr();
@@ -3212,7 +3240,8 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
       </div>
 
       <div className="px-4">
-        <div className="grid grid-cols-3 gap-2 mt-1">
+        <DeskSections desktop={isDesktop} heads={DESK_HEADS} minWidth={300} gap={20}>
+        <div data-full className="grid grid-cols-3 gap-2 mt-1">
           <StatTile label="Booked" onClick={() => onOpenRoster(ev)} value={<>{ev.bookedCount || 0}{cap ? <span style={{ color: T.ashFaint, fontSize: 16 }}>/{cap}</span> : null}</>} />
           <StatTile label="Collected" value={aarBookingsLoading ? "…" : formatMoney(paidTakeCents(aarBookings))} />
           {ev.waiver ? (
@@ -3404,6 +3433,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
             )}
           </>
         )}
+        </DeskSections>
       </div>
     </div>
     {!ev.deleted && (
@@ -3438,6 +3468,7 @@ function EventOverviewScreen({ ev, onBack, onEdit, onOpenRoster, onOpenCheckIn, 
 // The mode is fixed for an event's life — isMajor/fieldId/hostOwnerId are
 // immutable in the Firestore rules.
 function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName = "", payoutsEnabled, existing, readOnly = false, onOpenRoster, onOpenCheckIn, onBack, createEvent, createMajorEvent, updateEvent, newEventId, allFields , onPublished, onOpenStaff }) {
+  const isDesktop = useIsDesktop();
   // Step-by-step layout (2026-11 redesign). Every field still lives in this
   // one component's state, so moving between steps never loses anything.
   const EDIT_STEPS = ["Basics", "Tickets", "Details", "Review"];
@@ -3505,7 +3536,9 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
   // events saved with the old "$" default too), unchecked for a brand
   // new event so an owner has to consciously opt into free rather than
   // silently getting it by leaving a field untouched.
-  const [isFreeEvent, setIsFreeEvent] = useState(!!existing && isBlankPriceText(existing?.price));
+  // priceTBD events (listed before the owner set a price) start unticked,
+  // so saving one as free is a deliberate choice, not a default.
+  const [isFreeEvent, setIsFreeEvent] = useState(!!existing && !existing.priceTBD && isBlankPriceText(existing?.price));
   const priceBeforeFreeToggle = React.useRef(price);
   const toggleFreeEvent = (checked) => {
     setIsFreeEvent(checked);
@@ -3519,6 +3552,9 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
   const [maxCapacity, setMaxCapacity] = useState(existing?.maxCapacity || "");
   // Ticket sales cutoff (2026-11-28): optional date + time, the event's own
   // wall clock (same as date/startTime). Empty = sell until the event ends.
+  // Hide attendance (2026-12-28): off = players don't see how many people are
+  // going (the player app's lib/attendance.js). Missing on an event = shown.
+  const [hideAttendance, setHideAttendance] = useState(existing?.hideAttendance === true);
   const [salesCloseDate, setSalesCloseDate] = useState(existing?.salesCloseDate || "");
   const [salesCloseTime, setSalesCloseTime] = useState(existing?.salesCloseTime || "23:59");
   // Rough editor-side check (no time zone math needed: both are the event's
@@ -3614,6 +3650,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     title !== snapshot.title || date !== snapshot.date || endDate !== snapshot.endDate ||
     startTime !== snapshot.startTime || endTime !== snapshot.endTime || briefingTime !== snapshot.briefingTime || price !== snapshot.price || maxCapacity !== snapshot.maxCapacity ||
     dayOfPrice !== (existing?.dayOfPrice || "") ||
+    hideAttendance !== (existing?.hideAttendance === true) ||
     salesCloseDate !== (existing?.salesCloseDate || "") ||
     (!!salesCloseDate && salesCloseTime !== (existing?.salesCloseTime || "23:59")) ||
     type !== snapshot.type || description !== snapshot.description || imageUrl !== snapshot.imageUrl ||
@@ -3801,6 +3838,14 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     endTime: endTime || null,
     briefingTime: briefingTime || null,
     price: isFreeEvent ? null : (price || null),
+    // priceTBD (2026-12-14): set on events Atlas listed before the owner
+    // chose a price; the player app keeps booking closed while it's true.
+    // Cleared once the owner saves a price, a priced option, or ticks Free.
+    ...(existing?.priceTBD ? {
+      priceTBD: !(isFreeEvent || !isBlankPriceText(price)
+        || priceOptionsChoices.some((c) => c.label.trim() && c.price.trim())
+        || groups.some((g) => g.choices.some((c) => c.label.trim() && (parsePrice(c.price) || 0) > 0))),
+    } : {}),
     // Only kept alongside a real numeric prepay price — a free event or a
     // "Price varies" text price has no prepay/day-of split to make.
     dayOfPrice: !isFreeEvent && parsePrice(price) !== null && hasDayOfPrice ? dayOfPrice.trim() : null,
@@ -3817,6 +3862,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         : null;
     })(),
     maxCapacity: maxCapacity ? parseInt(maxCapacity, 10) : null,
+    hideAttendance,
     salesCloseDate: salesCloseDate || null,
     salesCloseTime: salesCloseDate ? (salesCloseTime || "23:59") : null,
     type,
@@ -3907,10 +3953,11 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
     ["Price", isFreeEvent ? "Free" : (displayPrice(price) || "—")],
     ["Capacity", String(maxCapacity || "").trim() ? String(maxCapacity) : "No limit"],
     ["Ticket sales close", salesCloseDate && !salesCutoffIgnored ? `${salesCloseDateLabel} · ${formatTimeStr(salesCloseTime || "23:59")}` : "When the event ends"],
+    ["Who's going", hideAttendance ? "Hidden from players" : "Shown to players"],
     ["Waiver", String(waiverText || "").trim() ? "Yes" : "None"],
     ["Check-in patch", patchImageUrl ? "Yes" : "None"],
   ];
-  return (
+  const editorView = (
     <div className="h-full relative">
     <div ref={editorScrollRef} className="h-full overflow-y-auto overflow-x-hidden" style={{ ...flatBg, paddingBottom: 120 }}>
       <div className="flex items-center gap-2 px-3 pt-3">
@@ -3930,7 +3977,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         )}
       </div>
 
-      <div className="grid gap-1.5 px-5 pt-4" style={{ gridTemplateColumns: `repeat(${EDIT_STEPS.length}, minmax(0, 1fr))` }}>
+      <div className="grid gap-1.5 px-5 pt-4 lg:hidden" style={{ gridTemplateColumns: `repeat(${EDIT_STEPS.length}, minmax(0, 1fr))` }}>
         {EDIT_STEPS.map((label, i) => (
           <button key={label} onClick={() => setStep(i)} className="text-left" style={{ minHeight: 36 }} aria-current={step === i ? "step" : undefined}>
             <div style={{ height: 4, borderRadius: 2, background: i <= step ? T.accent : T.line }} />
@@ -3950,6 +3997,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         {/* Read-only (venue view): one disabled fieldset greys out and locks
             every input and button inside the steps. */}
         <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: readOnly ? 0.6 : 1 }}>
+        <DeskSections desktop={isDesktop} heads={DESK_HEADS}>
 
         {step === 0 && (<>
         <Eyebrow>Event Banner</Eyebrow>
@@ -4123,6 +4171,11 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
 
         {step === 1 && (<>
         <Eyebrow>Pricing & Capacity</Eyebrow>
+        {existing?.priceTBD && (
+          <p className="text-[12px] mb-3" style={{ ...body, color: T.ashDim }}>
+            Atlas listed this event for you without a price, so players can't book it yet. Add the entry cost (or tick free) and save to open booking.
+          </p>
+        )}
         <label className="flex items-center gap-2 mb-3 text-[12px]" style={{ ...body, color: T.ashDim }}>
           <input type="checkbox" checked={isFreeEvent} onChange={(e) => toggleFreeEvent(e.target.checked)} />
           This is a free event (no entry fee)
@@ -4183,6 +4236,17 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
             Sales close before game day, so the day-of price will never apply.
           </p>
         )}
+        <label className="flex items-start gap-2 text-[13px] mb-4 p-3" style={{ ...body, color: T.ash, background: T.panel, borderRadius: T.rCard, boxShadow: T.shadowMd }}>
+          <input type="checkbox" className="mt-0.5" checked={!hideAttendance} onChange={(e) => setHideAttendance(!e.target.checked)} />
+          <span>
+            <span className="font-semibold">Show players who's going</span>
+            <span className="block text-[12px] mt-0.5" style={{ color: T.ashDim }}>
+              {hideAttendance
+                ? "Players won't see how many people are going or interested, or how many spots are left. They'll still see their own friends who are going, and when something is full or sold out."
+                : "Players see how many people are going and interested, and who they are. Turn this off to hide it."}
+            </span>
+          </span>
+        </label>
         {!isFreeEvent && projectedRevenue && (
           <p className="text-[12px] mb-3 -mt-1" style={{ ...body, color: T.ashDim }}>
             Projected Revenue (Gross): <span style={{ fontWeight: 600, color: T.accent }}>${projectedRevenue}</span> — entry cost × capacity, not a real payment yet
@@ -4409,6 +4473,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
             ))}
           </div>
         )}
+        </DeskSections>
         </fieldset>
         {error && <p className="text-[13px] mb-2" style={{ ...body, color: T.alert }}>{error}</p>}
       </div>
@@ -4447,6 +4512,28 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
         </button>
       )}
     </div>
+    </div>
+  );
+  // Desktop (2026-12-16): steps in a list on the left, the step in the
+  // middle, and on Teams a live preview of the player's picker on the right.
+  if (!isDesktop) return editorView;
+  return (
+    <div className="h-full flex">
+      <nav aria-label="Editor steps" className="h-full overflow-y-auto flex-shrink-0" style={{ width: 250, borderRight: `1px solid ${T.line}`, padding: "28px 16px" }}>
+        <div className="text-[10px] font-semibold uppercase" style={{ ...mono, letterSpacing: "0.12em", color: T.accent }}>{existing ? "Edit event" : "New event"}</div>
+        <div className="text-[24px] font-bold leading-tight mt-1 mb-5 break-words" style={{ ...cond, color: T.ash }}>{title || "Untitled event"}</div>
+        <ol className="flex flex-col gap-1" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {EDIT_STEPS.map((label, i) => (
+            <li key={label}>
+              <button onClick={() => setStep(i)} aria-current={step === i ? "step" : undefined} className="w-full flex items-center gap-3 text-left text-[14px]" style={{ ...body, minHeight: 44, padding: "0 10px", borderRadius: 10, background: step === i ? T.tint : "transparent", color: step === i ? T.accent : i < step ? T.ash : T.ashDim, fontWeight: step === i ? 600 : 400 }}>
+                <span className="flex items-center justify-center flex-shrink-0 text-[12px] font-semibold" style={{ ...mono, width: 24, height: 24, borderRadius: 999, background: i < step ? T.good : i === step ? T.accent : T.panelAlt, color: i <= step ? T.onAccent : T.ashDim }}>{i < step ? "\u2713" : i + 1}</span>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <div className="h-full flex-1 min-w-0 relative">{editorView}</div>
     </div>
   );
 }
@@ -5502,7 +5589,7 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
                   {filtered.length === 0 ? (
                     <p className="text-[12px] mb-5" style={{ ...body, color: T.ashFaint }}>No one matches.</p>
                   ) : (
-                    <div className="mb-5">
+                    <div className="mb-5 desk-tiles">
                       {filtered.map((b) => renderPersonRow(b.uid, signatures.find((s) => s.uid === b.uid)?.signedName || b.callsign, b.bookedAt, b.checkedIn, null, b.checkedIn ? null : () => handleRowCheckIn(b)))}
                     </div>
                   )}
@@ -5543,7 +5630,7 @@ function RosterScreen({ event, onBack, onOpenCheckIn, banned, bannedLoading, ban
         ) : signatures.length === 0 ? (
           <p className="text-[12px] mb-5" style={{ ...body, color: T.ashFaint }}>No signatures yet.</p>
         ) : (
-          <div className="mb-5">
+          <div className="mb-5 desk-tiles">
             {/* "Parent not playing" acknowledgements are kept in the CSV, not as extra rows here. */}
             {signatures.filter((s) => !s.guardianAbsent).map((s, i) => renderPersonRow(s.uid || `sig-${i}`, s.signedName, s.signedAt, false, () => setSelectedSignature(s)))}
           </div>
@@ -5951,6 +6038,63 @@ function ManualCheckInModal({ event, bookings, signatures, onClose }) {
   );
 }
 
+/* ---------- Desktop (2026-12-16) ----------
+   At 1024px and wider the bottom nav becomes a left rail and the Ops Board
+   becomes a grid. Phones and tablets keep the phone layout untouched. */
+const DESKTOP_QUERY = "(min-width: 1024px)";
+// Overlays that are one short message or choice: a full-width line of text
+// would be harder to read, so these stay in a centered column.
+const DESK_NARROW = new Set(["claim", "claimWelcome", "crewPrompt", "billing", "payouts", "venueRequest", "newEventChoice"]);
+const DESK_HEADS = [];
+function useIsDesktop() {
+  const [is, setIs] = useState(() => typeof window !== "undefined" && window.matchMedia ? window.matchMedia(DESKTOP_QUERY).matches : false);
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia(DESKTOP_QUERY);
+    const on = () => setIs(mq.matches);
+    on();
+    mq.addEventListener ? mq.addEventListener("change", on) : mq.addListener(on);
+    return () => (mq.removeEventListener ? mq.removeEventListener("change", on) : mq.removeListener(on));
+  }, []);
+  return is;
+}
+
+// Same tabs as the bottom nav, plus Analytics, which on phones is a row on Home.
+function OwnerSideRail({ active, onNavigate, onScan, profile }) {
+  const tabs = [
+    { key: "dashboard", label: "Home", icon: Home },
+    { key: "events", label: "Events", icon: Calendar },
+    { key: "roster", label: "Roster", icon: Users },
+    { key: "analytics", label: "Analytics", icon: BarChart3 },
+    { key: "settings", label: "Settings", icon: Menu },
+  ];
+  return (
+    <nav aria-label="Main" className="flex-shrink-0 flex flex-col gap-1.5 overflow-y-auto" style={{ width: 232, background: T.panel, borderRight: `1px solid ${T.line}`, padding: "24px 14px" }}>
+      <div className="flex items-center gap-2.5" style={{ padding: "0 8px 18px" }}>
+        <div className="flex items-center justify-center flex-shrink-0" style={{ width: 34, height: 34, borderRadius: 10, background: T.accent }}>
+          <span className="text-[20px] font-bold" style={{ ...cond, color: T.onAccent }}>A</span>
+        </div>
+        <div className="min-w-0">
+          <div className="text-[18px] font-bold uppercase leading-none" style={{ ...cond, color: T.ash, letterSpacing: "0.02em" }}>{APP_LABEL}</div>
+          {profile?.name && <div className="text-[12px] truncate mt-1" style={{ ...body, color: T.ashDim }}>{profile.name}</div>}
+        </div>
+      </div>
+      <button onClick={onScan} className="flex items-center justify-center gap-2 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, height: 44, borderRadius: 12, background: T.accent, color: T.onAccent, marginBottom: 14 }}>
+        <ScanLine size={18} strokeWidth={2.2} /> Scan tickets
+      </button>
+      {tabs.map((t) => {
+        const Icon = t.icon;
+        const isActive = active === t.key;
+        return (
+          <button key={t.key} onClick={() => onNavigate(t.key)} aria-current={isActive ? "page" : undefined} className="flex items-center gap-3 text-left text-[14px] transition-colors duration-100" style={{ ...body, height: 44, padding: "0 12px", borderRadius: 10, background: isActive ? T.tint : "transparent", color: isActive ? T.accent : T.ash, fontWeight: isActive ? 600 : 400 }}>
+            <Icon size={18} strokeWidth={2} /> {t.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 /* ---------- Bottom nav ---------- */
 // Five equal columns. The center slot is Scan: it opens the camera for
 // today's event, or the Roster tab to pick one. The active tab gets a tinted
@@ -5993,7 +6137,7 @@ function OwnerBottomNav({ active, onNavigate, onScan }) {
 }
 
 /* ---------- Events hub (top-level tab — all events across every claimed field) ---------- */
-function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartNewEvent, onEditEvent, onOpenOverview, onOpenRoster, onOpenHosted, onOpenCheckIn, deleteEvent, restoreEvent, duplicateEvent, updateEvent, profile, isOrganizer }) {
+function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartNewEvent, onEditEvent, onOpenOverview, onOpenRoster, onOpenHosted, onOpenCheckIn, deleteEvent, restoreEvent, duplicateEvent, updateEvent, profile, isOrganizer , selectedId = null }) {
   const [tab, setTab] = useState("upcoming");
   const [searchQuery, setSearchQuery] = useState("");
   const [pickerFieldId, setPickerFieldId] = useState(myFields[0]?.id || null);
@@ -6061,7 +6205,7 @@ function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartN
 
   const handleDuplicate = async (ev) => {
     const newId = await duplicateEvent(ev);
-    onEditEvent(fieldFor(ev), { ...ev, id: newId, title: `${ev.title} (Copy)`, date: "", draft: true, ...(ev.isMajor ? { bookedCount: 0 } : {}) });
+    onEditEvent(fieldFor(ev), { ...withoutEventState(ev), id: newId, title: `${ev.title} (Copy)`, date: "", draft: true });
   };
 
   const handleNew = () => {
@@ -6203,7 +6347,7 @@ function EventsHubScreen({ myFields, events, eventsLoading, onNewEvent, onStartN
             filtered.map((ev) => {
               const muted = ev.draft || ev.deleted || ev.canceled;
               return (
-                <div key={ev.id} className="relative" style={{ background: T.panel, border: `1px ${ev.draft ? "dashed" : "solid"} ${T.line}`, borderRadius: T.rCard }}>
+                <div key={ev.id} className="relative" style={{ background: T.panel, border: `1px ${ev.draft ? "dashed" : "solid"} ${ev.id === selectedId ? T.accent : T.line}`, borderRadius: T.rCard }}>
                   <button onClick={() => (ev._hosted ? onOpenHosted(ev) : onOpenOverview(fieldFor(ev), ev))} className="w-full text-left transition-transform duration-100 active:scale-[0.99]" style={{ padding: "12px 56px 14px 12px" }}>
                     <span className="flex items-center gap-3">
                       <DateBlock date={ev.date} muted={muted} />
@@ -6378,7 +6522,7 @@ function RosterHubScreen({ events, eventsLoading, onOpenRoster, onOpenCheckIn })
             {live.length > 0 && (
               <>
                 <SectionHead title="Today" />
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 desk-tiles">
                   {live.map((ev) => (
                     <div key={ev.id} style={{ ...card, border: `1px solid ${T.accent}`, padding: 12 }}>
                       <button onClick={() => onOpenRoster(ev)} className="w-full flex items-center gap-3 text-left">
@@ -6404,7 +6548,7 @@ function RosterHubScreen({ events, eventsLoading, onOpenRoster, onOpenCheckIn })
             {rest.length > 0 && (
               <>
                 <SectionHead title={live.length > 0 ? "Other events" : "Events"} />
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 desk-tiles">
                   {rest.map((ev) => (
                     <button
                       key={ev.id}
@@ -6913,7 +7057,7 @@ function PayoutsScreen({ profile, onBack, checking }) {
   };
 
   const header = (
-    <div className="px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
+    <div className="desk-head px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
       <button onClick={onBack} className="w-9 h-9 -ml-2 flex items-center justify-center transition-transform duration-100 active:scale-90">
         <ChevronLeft size={20} color={T.ash} />
       </button>
@@ -7090,7 +7234,8 @@ function OwnerFeedbackSection() {
   );
 }
 
-function SettingsScreen({ profile, user, updateOwnerName, changePassword, deleteAccount, isFieldOwner, isOrganizer, hasFields, onOpenBilling, onOpenPayouts, onOpenYearInReview, onOpenStaff, onLogout , daylight, onToggleDaylight}) {
+function SettingsScreen({ profile, user, updateOwnerName, changePassword, deleteAccount, isFieldOwner, isOrganizer, hasFields, onOpenBilling, onOpenPayouts, onOpenYearInReview, showYearInReview = false, onOpenStaff, onLogout , daylight, onToggleDaylight}) {
+  const isDesktop = useIsDesktop();
   // Organizer-only accounts have no field fee model to show.
   const showFieldFee = isFieldOwner || !isOrganizer;
   const [name, setName] = useState(profile?.name || "");
@@ -7200,6 +7345,7 @@ function SettingsScreen({ profile, user, updateOwnerName, changePassword, delete
       </div>
 
       <div className="px-6">
+        <DeskSections desktop={isDesktop} heads={DESK_HEADS} maxColumns={3}>
         <Eyebrow>Display</Eyebrow>
         <button
           onClick={onToggleDaylight}
@@ -7274,6 +7420,7 @@ function SettingsScreen({ profile, user, updateOwnerName, changePassword, delete
           </span>
           <ChevronRight size={16} color={T.ashFaint} />
         </button>
+        {showYearInReview && (
         <button
           onClick={onOpenYearInReview}
           className="w-full mb-6 p-4 flex items-center justify-between transition-transform duration-100 active:scale-[0.98]"
@@ -7282,6 +7429,7 @@ function SettingsScreen({ profile, user, updateOwnerName, changePassword, delete
           <span className="text-[13px] font-medium" style={{ ...body, color: T.ash }}>Year in Review</span>
           <ChevronRight size={16} color={T.ashFaint} />
         </button>
+        )}
 
         {hasFields && onOpenStaff && (
           <>
@@ -7367,7 +7515,7 @@ function SettingsScreen({ profile, user, updateOwnerName, changePassword, delete
 
         <Eyebrow>Support</Eyebrow>
         <a
-          href="https://discord.gg/4FFyd2qAs"
+          href="https://discord.gg/P2TMvXkznr"
           target="_blank"
           rel="noreferrer"
           className="w-full mb-6 p-4 flex items-center justify-between"
@@ -7424,6 +7572,7 @@ function SettingsScreen({ profile, user, updateOwnerName, changePassword, delete
         )}
 
         <p className="text-[11px] text-center" style={{ ...body, color: T.ashFaint }}>{isOrganizer && !showFieldFee ? "Atlas Event Organizer" : isOrganizer ? "Atlas Field Owner · Event Organizer" : "Atlas Field Owner"}</p>
+        </DeskSections>
       </div>
 
       {showLegal && (
@@ -7746,7 +7895,7 @@ function OnOffSwitch({ on, onChange, disabled, label }) {
 
 function StaffHeader({ title, sub, onBack }) {
   return (
-    <div className="px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
+    <div className="desk-head px-6 pt-2 pb-4 flex items-center" style={{ borderBottom: `1px solid ${T.line}` }}>
       <button onClick={onBack} className="w-9 h-9 -ml-2 flex items-center justify-center transition-transform duration-100 active:scale-90">
         <ChevronLeft size={20} color={T.ash} />
       </button>
@@ -7838,6 +7987,7 @@ function CrewScreen({ scopes, events, onBack, onOpenEventStaff }) {
             ) : (
               <>
                 {staff.length === 0 && invites.length === 0 && <p className="text-[12px] mb-4" style={{ ...body, color: T.ashFaint }}>No crew yet.</p>}
+                <div className="desk-tiles">
                 {staff.map((s) => (
                   <div key={s.id} className="mb-2 p-3" style={staffCard()}>
                     <div className="flex items-start justify-between gap-2">
@@ -7863,6 +8013,7 @@ function CrewScreen({ scopes, events, onBack, onOpenEventStaff }) {
                     </div>
                   </div>
                 ))}
+                </div>
                 {invites.length > 0 && <div className="mt-4"><Eyebrow>Pending invites</Eyebrow></div>}
                 {invites.map((inv) => (
                   <div key={inv.id} className="mb-2 p-3 flex items-center justify-between" style={staffCard()}>
@@ -7879,7 +8030,7 @@ function CrewScreen({ scopes, events, onBack, onOpenEventStaff }) {
                 ))}
               </>
             )}
-            <div className="mt-5">
+            <div className="mt-5 lg:max-w-[620px]">
               <Eyebrow>Add to crew</Eyebrow>
               {atCap ? (
                 <p className="text-[12px] mb-4" style={{ ...body, color: T.ashDim }}>{STAFF_CAP} of {STAFF_CAP} on your crew. Remove someone to add another.</p>
@@ -8084,7 +8235,7 @@ function EventStaffScreen({ event, scope, prevEvent, canDismiss = true, onBack, 
             <p className="text-[13px]" style={{ ...body, color: T.ashDim }}>No one's on your crew yet.</p>
             {onOpenCrew && <button onClick={onOpenCrew} className="mt-2 text-[12px] font-semibold" style={{ ...body, color: T.accent }}>Add people to your crew</button>}
           </div>
-        ) : staff.map((m) => {
+        ) : <div className="desk-tiles">{staff.map((m) => {
           const a = assignments[m.id];
           const on = assignmentOn(a);
           const declined = !!a?.declined && a.removed !== true;
@@ -8113,7 +8264,7 @@ function EventStaffScreen({ event, scope, prevEvent, canDismiss = true, onBack, 
               )}
             </div>
           );
-        })}
+        })}</div>}
         {invites.length > 0 && (
           <p className="text-[11px] mt-2" style={{ ...body, color: T.ashFaint }}>{invites.length} invited {invites.length === 1 ? "person hasn't" : "people haven't"} signed in yet, so they can't be put on events.</p>
         )}
@@ -8278,93 +8429,238 @@ function PackCheckScreen({ event, onBack }) {
   const { bookings, bookingsLoading } = useEventBookings(event.id);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null); // booking
-  const list = bookings
+  // 2026-12-18 (Michael): check-in comes first and the gear check later in
+  // the day, so only checked-in players are listed.
+  const arrived = bookings.filter((b) => b.checkedIn);
+  const list = arrived
     .filter((b) => !q.trim() || String(b.callsign || "").toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => String(a.callsign || "").localeCompare(String(b.callsign || "")));
   return (
     <div className="h-full overflow-y-auto pb-24" style={{ ...flatBg }}>
       <StaffHeader title="Pack List" sub={event.title} onBack={onBack} />
       <div className="px-6 pt-4">
-        <div className="mb-3 flex items-center gap-2 px-3" style={{ ...staffCard(), minHeight: 44 }}>
+        <div className="mb-3 flex items-center gap-2 px-3" style={{ ...staffCard(), minHeight: 48 }}>
           <Search size={15} color={T.ashFaint} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search callsign" className="flex-1 bg-transparent outline-none text-[14px]" style={{ ...body, color: T.ash }} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search callsign" className="flex-1 bg-transparent outline-none text-[15px]" style={{ ...body, color: T.ash }} />
         </div>
         {bookingsLoading ? (
           <div className="text-[13px] py-6 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
+        ) : arrived.length === 0 ? (
+          <p className="text-[13px]" style={{ ...body, color: T.ashFaint }}>Players show up here once they're checked in.</p>
         ) : list.length === 0 ? (
-          <p className="text-[12px]" style={{ ...body, color: T.ashFaint }}>No players found.</p>
-        ) : list.map((b) => (
-          <button key={b.uid || b.id} onClick={() => setOpen(b)} className="w-full mb-2 p-3 flex items-center justify-between text-left" style={staffCard()}>
+          <p className="text-[13px]" style={{ ...body, color: T.ashFaint }}>No checked-in players match that.</p>
+        ) : <div className="desk-tiles">{list.map((b) => (
+          <button key={b.uid || b.id} onClick={() => setOpen(b)} className="w-full mb-2 p-4 flex items-center justify-between text-left transition-transform duration-100 active:scale-[0.98]" style={{ ...staffCard(), minHeight: 60 }}>
             <div>
-              <div className="text-[13px] font-semibold" style={{ ...body, color: T.ash }}>{b.callsign || "Player"}</div>
-              <div className="text-[11px]" style={{ ...body, color: T.ashFaint }}>{(b.attendeeCount || 1) > 1 ? `Party of ${b.attendeeCount}` : "1 player"}{b.checkedIn ? " · checked in" : ""}</div>
+              <div className="text-[15px] font-semibold" style={{ ...body, color: T.ash }}>{b.callsign || "Player"}</div>
+              <div className="text-[12px]" style={{ ...body, color: T.ashFaint }}>{(b.attendeeCount || 1) > 1 ? `Party of ${b.attendeeCount}` : "1 player"}</div>
             </div>
-            <ChevronRight size={16} color={T.ashFaint} />
+            <ChevronRight size={18} color={T.ashFaint} />
           </button>
-        ))}
+        ))}</div>}
       </div>
       {open && <PackCheckParty event={event} booking={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
+// Green items for a saved check record (same logic as packCheckGreens in
+// packingList.js; kept here so this shared block needs no extra import).
+// Records from before the 2026-12-18 rework have no `verified`.
+function packCheckGreensFor(reqIds, record) {
+  if (!record) return [];
+  if (Array.isArray(record.verified)) { const v = new Set(record.verified); return reqIds.filter((id) => v.has(id)); }
+  if (record.status === "passed") return reqIds;
+  if (record.status === "missing") { const m = new Set(record.missing || []); return reqIds.filter((id) => !m.has(id)); }
+  return [];
+}
+
+function packTimeLabel(value) {
+  const sec = value?._seconds ?? value?.seconds;
+  const d = typeof value === "string" ? new Date(value) : typeof sec === "number" ? new Date(sec * 1000) : null;
+  return d && !isNaN(d) ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+}
+
+// Pack List check, reworked 2026-12-18 (Michael). The player lays their gear
+// out on a tarp; staff tap each REQUIRED item they can see (big cards for
+// gloves: it turns green, tap again to undo). Pass unlocks once every
+// required item is green. Fail saves what's green, so a re-check (any staff
+// member, any phone) starts from there. Optional items aren't part of the
+// check. A faint PACKED tag means the player ticked it off in their own app;
+// it never pre-fills green. Saved only on Pass / Fail; until then the greens
+// are kept on this device. Per person: a party gets one tab per person.
 function PackCheckParty({ event, booking, onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(null);
-  const [missing, setMissing] = useState({}); // { [attendeeKey]: { [itemId]: true } }
+  const [busy, setBusy] = useState(null); // "passed" | "missing"
+  const [active, setActive] = useState(null); // attendee key
+  const [greens, setGreens] = useState({}); // { [attendeeKey]: { [itemId]: true } }
   const uid = booking.uid || booking.id;
+  const draftKey = `atlas-packcheck:${event.id}:${uid}`;
+  const readDrafts = () => {
+    try { return JSON.parse(localStorage.getItem(draftKey) || "{}") || {}; } catch { return {}; }
+  };
+  const writeDraft = (key, ids) => {
+    try {
+      const d = readDrafts();
+      if (ids) d[key] = ids; else delete d[key];
+      if (Object.keys(d).length) localStorage.setItem(draftKey, JSON.stringify(d)); else localStorage.removeItem(draftKey);
+    } catch { /* storage blocked: greens just live in memory */ }
+  };
+  const reqSections = (list) => (list?.sections || [])
+    .map((s) => ({ id: s.id, title: s.title || "", items: (s.items || []).filter((i) => i.required) }))
+    .filter((s) => s.items.length > 0);
   const load = async () => {
     setError("");
-    try { setData(await loadPackCheck(event.id, uid)); }
-    catch (err) { console.error("loadPackCheck failed:", err); setError(staffErrorMessage(err)); }
+    try {
+      const d = await loadPackCheck(event.id, uid);
+      const reqIds = reqSections(d.list).flatMap((s) => s.items.map((i) => i.id));
+      const drafts = readDrafts();
+      const next = {};
+      for (const p of d.attendees || []) {
+        const saved = drafts[p.key];
+        const ids = Array.isArray(saved) ? reqIds.filter((id) => saved.includes(id)) : packCheckGreensFor(reqIds, d.staffCheck?.[p.key]);
+        next[p.key] = Object.fromEntries(ids.map((id) => [id, true]));
+      }
+      setData(d);
+      setGreens(next);
+      setActive((a) => (a && (d.attendees || []).some((p) => p.key === a) ? a : d.attendees?.[0]?.key || null));
+      return d;
+    } catch (err) {
+      console.error("loadPackCheck failed:", err);
+      setError(staffErrorMessage(err));
+      return null;
+    }
   };
   useEffect(() => { load(); }, [event.id, uid]); // eslint-disable-line react-hooks/exhaustive-deps
-  const items = (data?.list?.sections || []).flatMap((s) => (s.items || []).map((i) => ({ ...i, section: s.title })));
-  const ordered = [...items.filter((i) => i.required), ...items.filter((i) => !i.required)];
-  const record = async (key, status) => {
-    setBusy(key); setError("");
-    try {
-      await savePackCheck(event.id, uid, key, status, Object.keys(missing[key] || {}).filter((id) => missing[key][id]));
-      await load();
-    } catch (err) { console.error("savePackCheck failed:", err); setError(staffErrorMessage(err)); }
-    finally { setBusy(null); }
+
+  const sections = reqSections(data?.list);
+  const reqIds = sections.flatMap((s) => s.items.map((i) => i.id));
+  const person = (data?.attendees || []).find((p) => p.key === active) || null;
+  const mine = (person && greens[person.key]) || {};
+  const nGreen = reqIds.filter((id) => mine[id]).length;
+  const allGreen = nGreen === reqIds.length;
+  const ticks = (person && data?.ticks?.[person.key]) || {};
+  const check = person ? data?.staffCheck?.[person.key] : null;
+  const party = data?.party || { callsign: booking.callsign || "Player", size: (data?.attendees || []).length || 1, checkedIn: !!booking.checkedIn, checkedInAt: null };
+
+  const toggle = (id) => {
+    if (!person || busy) return;
+    const cur = { ...mine };
+    if (cur[id]) delete cur[id]; else cur[id] = true;
+    setGreens((g) => ({ ...g, [person.key]: cur }));
+    writeDraft(person.key, Object.keys(cur));
   };
+  const record = async (status) => {
+    if (!person) return;
+    const key = person.key;
+    const verified = reqIds.filter((id) => mine[id]);
+    const missing = reqIds.filter((id) => !mine[id]);
+    setBusy(status); setError("");
+    try {
+      await savePackCheck(event.id, uid, key, status, verified, missing);
+      writeDraft(key, null);
+      const d = await load();
+      // Next person in the party who hasn't been checked yet.
+      const nextP = (d?.attendees || []).find((p) => p.key !== key && !d.staffCheck?.[p.key]);
+      if (nextP) setActive(nextP.key);
+    } catch (err) {
+      console.error("savePackCheck failed:", err);
+      setError(staffErrorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const checkedInTime = packTimeLabel(party.checkedInAt);
+  const checkTime = packTimeLabel(check?.at);
   return (
-    <div className="fixed inset-0 overflow-y-auto" style={{ background: T.void, zIndex: 2000 }}>
-      <StaffHeader title={booking.callsign || "Player"} sub="Pack List check" onBack={onClose} />
-      <div className="px-6 pt-4 pb-24">
-        {error && <p className="text-[12px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
+    <div className="fixed inset-0 flex flex-col" style={{ background: T.void, zIndex: 2000 }}>
+      <StaffHeader title={party.callsign} sub="Pack List check" onBack={onClose} />
+      <div className="flex-1 overflow-y-auto px-4 pt-4" style={{ paddingBottom: 120 }}>
+        {error && <p className="text-[13px] mb-3" style={{ ...body, color: T.alert }}>{error}</p>}
         {!data ? (
           !error && <div className="text-[13px] py-6 text-center" style={{ ...body, color: T.ashFaint }}>Loading…</div>
-        ) : data.attendees.map((p) => {
-          const ticks = data.ticks?.[p.key] || {};
-          const check = data.staffCheck?.[p.key];
-          const sel = missing[p.key] || {};
-          const nSel = Object.values(sel).filter(Boolean).length;
-          return (
-            <div key={p.key} className="mb-4 p-4" style={staffCard()}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-[14px] font-semibold" style={{ ...display, color: T.ash }}>{p.name}</div>
-                {check && <Pill label={check.status === "passed" ? "Passed" : `Missing ${check.missing?.length || 0}`} tone={check.status === "passed" ? "good" : "alert"} />}
+        ) : !person ? (
+          <p className="text-[13px]" style={{ ...body, color: T.ashFaint }}>Nobody on this booking to check.</p>
+        ) : (
+          <>
+            <div className="p-4 mb-3" style={staffCard()}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[22px] font-semibold truncate" style={{ ...display, color: T.ash }}>{person.name}</div>
+                  {person.realName && <div className="text-[13px] truncate" style={{ ...body, color: T.ashDim }}>{person.realName}</div>}
+                </div>
+                {check && <Pill label={check.status === "passed" ? "Passed" : `Failed · ${check.missing?.length || 0} missing`} tone={check.status === "passed" ? "good" : "alert"} />}
               </div>
-              <div className="text-[11px] mb-2" style={{ ...body, color: T.ashFaint }}>Tap anything they don't have. ✓ = they ticked it off in the app.</div>
-              {ordered.map((i) => (
-                <button key={i.id} onClick={() => setMissing((m) => ({ ...m, [p.key]: { ...(m[p.key] || {}), [i.id]: !sel[i.id] } }))} className="w-full flex items-center justify-between py-1.5 text-left" style={{ borderBottom: `1px solid ${T.line}` }}>
-                  <span className="text-[13px]" style={{ ...body, color: sel[i.id] ? T.alert : T.ash, textDecoration: sel[i.id] ? "line-through" : "none" }}>
-                    {i.label}{i.qty ? ` · ${i.qty}` : ""}{i.required ? "" : <span style={{ color: T.ashFaint }}> (optional)</span>}
-                  </span>
-                  <span className="text-[11px] flex-shrink-0 ml-2" style={{ ...mono, color: ticks[i.id] ? T.good : T.ashFaint }}>{ticks[i.id] ? "✓" : ""}</span>
-                </button>
-              ))}
-              <div className="flex gap-2 mt-3">
-                <button onClick={() => record(p.key, "passed")} disabled={busy !== null || nSel > 0} className="flex-1 py-2.5 text-[13px] font-semibold" style={{ ...body, background: T.good, color: T.onGood, borderRadius: T.rPill, opacity: busy !== null || nSel > 0 ? 0.5 : 1 }}>Passed</button>
-                <button onClick={() => record(p.key, "missing")} disabled={busy !== null || nSel === 0} className="flex-1 py-2.5 text-[13px] font-semibold" style={{ ...body, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: busy !== null || nSel === 0 ? 0.5 : 1 }}>{nSel > 0 ? `Missing ${nSel}` : "Missing items"}</button>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[12px]" style={{ ...body, color: T.ashFaint }}>
+                {person.ticket && <span>{person.ticket}</span>}
+                <span>{party.size > 1 ? `Party of ${party.size}` : "1 player"}</span>
+                <span style={{ color: party.checkedIn ? T.good : T.alert }}>{party.checkedIn ? `Checked in${checkedInTime ? ` ${checkedInTime}` : ""}` : "Not checked in"}</span>
               </div>
+              {check && (check.byName || checkTime) && (
+                <div className="text-[11px] mt-1.5" style={{ ...body, color: T.ashFaint }}>Last checked{check.byName ? ` by ${check.byName}` : ""}{checkTime ? ` at ${checkTime}` : ""}</div>
+              )}
             </div>
-          );
-        })}
+
+            {data.attendees.length > 1 && (
+              <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
+                {data.attendees.map((p) => {
+                  const st = data.staffCheck?.[p.key]?.status;
+                  const on = p.key === active;
+                  return (
+                    <button key={p.key} onClick={() => setActive(p.key)} disabled={busy !== null} className="px-4 flex items-center gap-2 flex-shrink-0 text-[14px] font-semibold" style={{ ...body, minHeight: 44, borderRadius: T.rPill, background: on ? T.ash : T.panel, color: on ? T.onAsh : T.ash, border: `1px solid ${on ? T.ash : T.line}` }}>
+                      {st && <span style={{ width: 8, height: 8, borderRadius: 4, background: st === "passed" ? T.good : T.alert }} />}
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between mb-2 px-1">
+              <span className="text-[11px] font-semibold uppercase" style={{ ...mono, color: T.ashDim, letterSpacing: "0.08em" }}>Required items</span>
+              <span className="text-[12px] font-semibold" style={{ ...mono, color: allGreen ? T.good : T.ashDim }}>{nGreen}/{reqIds.length}</span>
+            </div>
+            {reqIds.length === 0 ? (
+              <p className="text-[13px] px-1" style={{ ...body, color: T.ashFaint }}>This packing list has no required items. Tap Pass.</p>
+            ) : sections.map((s) => (
+              <div key={s.id} className="mb-3">
+                {s.title && <div className="text-[11px] uppercase mb-1.5 px-1" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.06em" }}>{s.title}</div>}
+                <div className="grid gap-2">
+                  {s.items.map((i) => {
+                    const on = !!mine[i.id];
+                    const said = ticks[i.id] === true;
+                    return (
+                      <button key={i.id} onClick={() => toggle(i.id)} disabled={busy !== null} aria-pressed={on} className="w-full flex items-center gap-3 px-4 py-3 text-left transition-transform duration-100 active:scale-[0.98]" style={{ minHeight: 60, borderRadius: T.rCard, background: on ? T.good : T.panel, border: `1px solid ${on ? T.good : T.line}` }}>
+                        <span className="flex items-center justify-center flex-shrink-0" style={{ width: 28, height: 28, borderRadius: 14, border: `2px solid ${on ? T.onGood : T.line}` }}>
+                          {on && <Check size={16} color={T.onGood} />}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[15px] font-semibold" style={{ ...body, color: on ? T.onGood : T.ash }}>{i.label}{i.qty ? ` · ${i.qty}` : ""}</span>
+                          {i.note && <span className="block text-[12px]" style={{ ...body, color: on ? T.onGood : T.ashFaint, opacity: on ? 0.85 : 1 }}>{i.note}</span>}
+                        </span>
+                        {said && <span className="text-[9px] font-semibold flex-shrink-0" style={{ ...mono, color: on ? T.onGood : T.ashFaint, opacity: 0.6, letterSpacing: "0.06em" }} title="The player ticked this off in their app">PACKED</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <p className="text-[11px] mt-1 px-1" style={{ ...body, color: T.ashFaint }}>Tap each item you can see. Tap again to undo. PACKED means the player ticked it off in their app.</p>
+          </>
+        )}
       </div>
+      {data && person && (
+        <div className="absolute left-0 right-0 bottom-0 px-4 pt-3 flex gap-3" style={{ background: T.void, borderTop: `1px solid ${T.line}`, paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
+          <button onClick={() => record("missing")} disabled={busy !== null || allGreen} className="flex-1 text-[16px] font-bold transition-transform duration-100 active:scale-[0.97]" style={{ ...body, minHeight: 56, background: T.alert, color: T.onAlert, borderRadius: T.rPill, opacity: busy !== null || allGreen ? 0.4 : 1 }}>
+            {busy === "missing" ? "Saving…" : "Fail"}
+          </button>
+          <button onClick={() => record("passed")} disabled={busy !== null || !allGreen} className="flex-1 text-[16px] font-bold transition-transform duration-100 active:scale-[0.97]" style={{ ...body, minHeight: 56, background: T.good, color: T.onGood, borderRadius: T.rPill, opacity: busy !== null || !allGreen ? 0.4 : 1 }}>
+            {busy === "passed" ? "Saving…" : "Pass"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -8540,6 +8836,9 @@ export default function App() {
   const { fields: pendingFields, pendingLoading } = useMyPendingClaims(user?.uid);
   const { claimField, requestClaimCode, verifyWebsiteClaim, requestEmailClaim, verifyEmailClaim, updateFieldProfile } = useFieldActions();
 
+  const isDesktop = useIsDesktop();
+  // Desktop roster (2026-12-16): the scanner docks beside the roster.
+  const [deskScan, setDeskScan] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard"); // dashboard | events | analytics | roster | settings
   // Daylight mode: light, high-contrast palette for check-in outdoors.
   // Remembered on this device. applyPalette runs during render, before any
@@ -8643,7 +8942,7 @@ export default function App() {
   // An organizer's Major at this owner's field: the editor, greyed out.
   const openHostedEvent = (ev) => { setActiveFieldId(null); setEditingEvent(ev); setNewEventVenue(false); setEditReadOnly(true); setOverlay("eventEdit"); };
   const openVenueEventEdit = () => { setActiveFieldId(null); setEditingEvent(null); setNewEventVenue(true); setOverlay("eventEdit"); };
-  const openEventOverview = (field, ev) => { setActiveFieldId(field ? field.id : null); setEditingEvent(ev); setOverlay("eventOverview"); };
+  const openEventOverview = (field, ev) => { setActiveFieldId(field ? field.id : null); setEditingEvent(ev); setOverlay("eventOverview"); if (isDesktop) setActiveTab("events"); };
   // One entry point for every "create event" button.
   const startNewEvent = () => {
     if (hasFields) openEventEdit(myFields[0], null);
@@ -8666,6 +8965,15 @@ export default function App() {
     openCheckInFor(pick);
   };
   const closeOverlay = () => setOverlay(null);
+  useEffect(() => { if (overlay !== "roster" && overlay !== "checkIn") setDeskScan(false); }, [overlay]);
+  // Desktop left rail (2026-12-16): always on screen, so it can be clicked from
+  // an open screen too. Leaving an editor asks first, like its own Back.
+  const railNavigate = (tab) => {
+    if ((overlay === "eventEdit" || overlay === "fieldEdit") && !window.confirm("Leave this screen? Changes you haven't saved will be lost.")) return;
+    setOverlay(null);
+    setDeskScan(false);
+    setActiveTab(tab);
+  };
   // Staff controls (2026-11-29): an event's crew page. A field event uses
   // that field's crew; an organizer's Major at this owner's field uses this
   // field's crew as the venue crew.
@@ -8698,6 +9006,33 @@ export default function App() {
   }
 
   let content;
+  // Events hub as a function (2026-12-16): the desktop split shows it beside
+  // the open event.
+  const eventsHubEl = (selectedId) => (
+    <EventsHubScreen
+      myFields={myFields}
+      // Organizers' Majors at this owner's fields are listed too, marked
+      // _hosted: read-only, with roster/check-in when the venue checks in.
+      events={[...(allMyEvents || []), ...hostedEvents.map((e) => ({ ...e, _hosted: true }))]}
+      eventsLoading={allMyEventsLoading}
+      isFieldOwner={isFieldOwner}
+      isOrganizer={isOrganizer}
+      onOpenHosted={openHostedEvent}
+      onOpenCheckIn={openCheckInFor}
+      onNewEvent={(field) => (field ? openEventEdit(field, null) : startNewEvent())}
+      onStartNewEvent={startNewEvent}
+      onClaimField={openClaim}
+      onEditEvent={openEventEdit}
+      onOpenOverview={openEventOverview}
+      onOpenRoster={openRoster}
+      deleteEvent={deleteEvent}
+      restoreEvent={restoreEvent}
+      duplicateEvent={duplicateEvent}
+      updateEvent={updateEvent}
+      profile={profile}
+      selectedId={selectedId}
+    />
+  );
   let showNav = false;
 
   if (!user) {
@@ -8856,7 +9191,7 @@ export default function App() {
         events={allMyEvents}
         eventsLoading={allMyEventsLoading}
         myFields={myFields}
-        ui={ANALYTICS_UI}
+        ui={{ ...ANALYTICS_UI, isDesktop }}
         initialEventId={editingEvent.id}
         onBack={() => setOverlay("eventOverview")}
       />
@@ -8922,37 +9257,14 @@ export default function App() {
   } else {
     showNav = true;
     if (activeTab === "events") {
-      content = (
-        <EventsHubScreen
-          myFields={myFields}
-          // Organizers' Majors at this owner's fields are listed too, marked
-          // _hosted: read-only, with roster/check-in when the venue checks in.
-          events={[...(allMyEvents || []), ...hostedEvents.map((e) => ({ ...e, _hosted: true }))]}
-          eventsLoading={allMyEventsLoading}
-          isFieldOwner={isFieldOwner}
-          isOrganizer={isOrganizer}
-          onOpenHosted={openHostedEvent}
-          onOpenCheckIn={openCheckInFor}
-          onNewEvent={(field) => (field ? openEventEdit(field, null) : startNewEvent())}
-          onStartNewEvent={startNewEvent}
-          onClaimField={openClaim}
-          onEditEvent={openEventEdit}
-          onOpenOverview={openEventOverview}
-          onOpenRoster={openRoster}
-          deleteEvent={deleteEvent}
-          restoreEvent={restoreEvent}
-          duplicateEvent={duplicateEvent}
-          updateEvent={updateEvent}
-          profile={profile}
-        />
-      );
+      content = eventsHubEl(null);
     } else if (activeTab === "analytics") {
       content = (
         <AnalyticsSuite
           events={allMyEvents}
           eventsLoading={allMyEventsLoading}
           myFields={myFields}
-          ui={ANALYTICS_UI}
+          ui={{ ...ANALYTICS_UI, isDesktop }}
         />
       );
     } else if (activeTab === "roster") {
@@ -8971,6 +9283,7 @@ export default function App() {
           onOpenBilling={() => setOverlay("billing")}
           onOpenPayouts={() => setOverlay("payouts")}
           onOpenYearInReview={() => setOverlay("yearInReview")}
+          showYearInReview={ownerHasYearInReview(allMyEvents)}
           onOpenStaff={() => setOverlay("staffManage")}
           onLogout={handleLogout}
           daylight={daylight}
@@ -9013,17 +9326,101 @@ export default function App() {
     }
   }
 
+  // Desktop Events (2026-12-16): the list on the left, the open event on the right.
+  let desktopWide = (showNav && activeTab === "dashboard") || overlay === "eventEdit";
+  // Sign-in, terms and setup screens come before any of the real ones.
+  const gatesPassed = showNav || ["staffManage", "eventStaff", "field", "fieldEdit", "eventAnalytics", "eventOverview", "roster", "checkIn", "packCheck", "packResults", "bookingEmail", "eventSchedule", "discounts"].includes(overlay);
+  if (isDesktop && activeTab === "events" && (showNav || overlay === "eventOverview")) {
+    const paneOpen = overlay === "eventOverview";
+    content = (
+      <div className="h-full flex">
+        <div className="h-full flex-shrink-0 relative" style={{ width: "clamp(320px, 30%, 440px)", borderRight: `1px solid ${T.line}` }}>{eventsHubEl(paneOpen ? editingEvent?.id : null)}</div>
+        <div className="h-full flex-1 min-w-0 relative">
+          {paneOpen ? <div className="h-full relative">{content}</div> : (
+            <div className="h-full flex flex-col items-center justify-center text-center px-8" style={{ background: T.void }}>
+              <Calendar size={28} color={T.ashFaint} />
+              <div className="text-[20px] font-bold uppercase mt-3" style={{ ...cond, color: T.ash }}>Pick an event</div>
+              <div className="text-[13px] mt-1" style={{ ...body, color: T.ashDim }}>Its bookings, waivers, pricing and roster open here.</div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+    desktopWide = true;
+  }
+
+  // Desktop roster (2026-12-16): roster on the left, scanner docked on the right.
+  // The camera starts only when asked (Start check-in, Start scanning, or the
+  // rail's Scan button), and scans show up in the roster as they land.
+  if (isDesktop && rosterEvent && (overlay === "roster" || overlay === "checkIn")) {
+    const scanning = overlay === "checkIn" || deskScan;
+    const stopScan = () => { setDeskScan(false); if (overlay === "checkIn") setOverlay("roster"); };
+    content = (
+      <div className="h-full flex">
+        <div className="h-full flex-1 min-w-0 relative">
+          <div className="h-full relative">
+            <RosterScreen
+              event={rosterEvent}
+              onBack={closeOverlay}
+              onOpenCheckIn={() => setDeskScan(true)}
+              banned={banned}
+              bannedLoading={bannedLoading}
+              banPlayer={banPlayer}
+              unbanPlayer={unbanPlayer}
+              profile={profile}
+              // An organizer's Major at this owner's field: the staff view (no
+              // money, bans or exports) — it's the organizer's event.
+              staffMode={rosterEvent.isMajor === true && rosterEvent.hostOwnerId !== user?.uid}
+            />
+          </div>
+        </div>
+        <aside aria-label="Scanner" className="h-full flex-shrink-0 relative" style={{ width: "clamp(300px, 28%, 420px)", borderLeft: `1px solid ${T.line}`, background: T.panel }}>
+          {scanning ? (
+            <CheckInScreen key={rosterEvent.id} event={rosterEvent} onBack={stopScan} />
+          ) : (
+            <div className="h-full flex flex-col" style={{ padding: "28px 22px" }}>
+              <div className="text-[22px] font-bold uppercase leading-none" style={{ ...cond, color: T.ash }}>Scan tickets</div>
+              <div className="mt-5 flex items-center justify-center" style={{ aspectRatio: "1 / 1", borderRadius: T.rHero, background: T.void, border: `1px solid ${T.line}` }}>
+                <ScanLine size={56} color={T.ashFaint} strokeWidth={1.5} />
+              </div>
+              <div className="text-[13px] mt-4 text-center" style={{ ...body, color: T.ashDim }}>Turn on this computer's camera to scan tickets here. The roster stays open and updates as players check in.</div>
+              <button onClick={() => setDeskScan(true)} className="mt-4 flex items-center justify-center gap-2 text-[14px] font-semibold transition-transform duration-100 active:scale-[0.98]" style={{ ...body, minHeight: 48, borderRadius: 12, background: T.accent, color: T.onAccent }}>
+                <ScanLine size={18} strokeWidth={2.2} /> Start scanning
+              </button>
+            </div>
+          )}
+        </aside>
+      </div>
+    );
+    desktopWide = true;
+  }
+
   return (
     <div
       className="w-full flex flex-col app-shell-height"
       style={{ background: T.void }}
     >
       <style>{FONTS}</style>
+      {isDesktop ? (
+        <div className="flex-1 min-h-0 flex">
+          <OwnerSideRail active={showNav ? activeTab : null} onNavigate={railNavigate} onScan={handleNavScan} profile={profile} />
+          <div className="flex-1 min-w-0 relative desk-content">
+            {/* Everything fills the window except short, single-message pages. */}
+            {desktopWide || !DESK_NARROW.has(overlay) && gatesPassed ? content : <div className="h-full relative mx-auto" style={{ maxWidth: 900 }}>{content}</div>}
+            {needRefresh && <UpdateAvailableToast onRefresh={refreshNow} />}
+          </div>
+        </div>
+      ) : (
       <div className="flex-1 min-h-0 relative">
         {content}
         {showNav && <OwnerBottomNav active={activeTab} onNavigate={setActiveTab} onScan={handleNavScan} />}
         {needRefresh && <UpdateAvailableToast onRefresh={refreshNow} />}
       </div>
+      )}
     </div>
   );
 }
+
+// What starts a new block in DeskSections (declared up top, filled here once
+// every component exists).
+DESK_HEADS.push(Eyebrow, SectionHead, MapsEditor, OwnerFeedbackSection);

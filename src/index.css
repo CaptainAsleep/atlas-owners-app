@@ -21,3 +21,29 @@ html, body, #root {
   left: 0;
   width: 100%;
 }
+
+/* ── Desktop, 1024px and up (full-width pass, 2026-12-27) ────────────────
+   Same breakpoint as useIsDesktop() in App.jsx. Nothing here touches
+   phones or tablets below it. */
+@media (min-width: 1024px) {
+  .desk-head { border-bottom: none !important; padding: 22px 24px 6px; }
+  .desk-head h1 { text-align: left; font-size: 24px; margin-left: 6px; }
+  .desk-head > div.text-center { text-align: left; margin-left: 6px; }
+
+  /* Phone type sizes are tuned for a screen held close; one step up here. */
+  .desk-content .text-\[10px\] { font-size: 11px; }
+  .desk-content .text-\[11px\] { font-size: 12px; }
+  .desk-content .text-\[12px\] { font-size: 13px; }
+
+  /* Card lists become tiles; stat rows fill the width. */
+  .desk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
+  .desk-tiles > * { margin-bottom: 0; }
+  .desk-stats { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .desk-col > .desk-block:first-child > :first-child { margin-top: 0; }
+  .desk-block + .desk-block { margin-top: 8px; }
+  .desk-side { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 20px; align-items: start; }
+
+  /* Phone bottom sheets become centered dialogs. */
+  .fixed.inset-0.flex.items-end { align-items: center; justify-content: center; }
+  .fixed.inset-0.flex.items-end > div { max-width: 620px; border-radius: 20px !important; }
+}
