@@ -4180,6 +4180,13 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
           <input type="checkbox" checked={isFreeEvent} onChange={(e) => toggleFreeEvent(e.target.checked)} />
           This is a free event (no entry fee)
         </label>
+        {!venueMode && isFreeEvent && !payoutsEnabled && (
+          // Price TBA (2026-12-29): the player app shows a no-price event at
+          // a field without payouts as "Price TBA" and keeps booking closed.
+          <p className="text-[11px] mb-3 -mt-1" style={{ ...body, color: T.alert }}>
+            Payouts aren't set up yet, so players see this event as "Price TBA" and can't book it. Set up payouts from your Dashboard to open booking.
+          </p>
+        )}
         <div className="flex gap-2">
           <div className="flex-1">
             {isFreeEvent ? (
