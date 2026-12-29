@@ -2,8 +2,8 @@
 // re-accept (branch legal-text-2027, from the Dec 11 2026 Atlas legal draft
 // and its AI review). NOT REVIEWED BY AN ATTORNEY. This file is identical in
 // atlas-owners-app and atlas-major-app; change both together.
-// Before this ships, fill every "[FILL IN: ...]" below (legal-notice address,
-// county, waiver retention period, organizer insurance), make sure
+// Before this ships, fill every "[FILL IN: ...]" below (legal-notice address
+// and county; Michael chose the county of Atlas's main office), make sure
 // support@airsoftatlas.app exists, and build the Deactivate / Delete my
 // account options and purge job that Privacy section 5 describes. Bump
 // CURRENT_TERMS_VERSION whenever the text changes meaningfully — that
@@ -12,6 +12,24 @@
 // app's own legal text — owners agree to a version tailored to running a
 // field, not to playing at one.
 export const CURRENT_TERMS_VERSION = "2027-01-01";
+
+// Short "what changed" lists for accounts that accepted an earlier version.
+// The re-accept screen shows them first, with the full documents one tap
+// away. Plain summaries of the text below, not a substitute for it.
+export const TERMS_CHANGES_2027 = [
+  "No monthly subscription: how the Atlas Fee, payouts, vouchers and chargebacks work.",
+  "Players always see their total, Atlas Fee included, before they pay.",
+  "What you can and can't do with player information, including children's details and registration answers.",
+  "Deleting or deactivating your account, and how long waivers are kept.",
+  "Michigan law applies, and we'll always ask you here before new terms take effect.",
+];
+export const ORGANIZER_TERMS_CHANGES_2027 = [
+  "You need written permission from each venue, and general liability insurance of at least $1,000,000 per occurrence.",
+  "Fees, payouts and cancellations: players get vouchers, or you handle refunds yourself if Atlas has set up your account that way.",
+  "What you can and can't do with player information, including children's details and registration answers.",
+  "Deleting or deactivating your account, and how long waivers are kept.",
+  "Michigan law applies, and we'll always ask you here before new terms take effect.",
+];
 
 export const TERMS_OF_USE = `Last updated: January 1, 2027
 
@@ -81,7 +99,7 @@ To operate the app's core features, display your field's listing to players, and
 Player names and waiver signatures tied to your events are shown to you as the field owner. Your field's public listing (name, hours, amenities, photos) is visible to all players using the Atlas player app. Atlas runs on Google Firebase, uses Stripe for payment processing and Resend for email; they process and store data as our service providers. We do not sell your personal information or your players' information.
 
 5. Data Retention & Deletion
-You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
+You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for 7 years after the event, or until the youngest person who signed turns 21, whichever is later as a record for both you and the player who signed.
 
 6. Your Rights
 You can ask us for a copy of your information, or ask us to correct or delete it, by emailing support@airsoftatlas.app. We'll respond within 45 days. You can also change most of it directly in the app.
@@ -143,7 +161,7 @@ export const ORGANIZER_TERMS_OF_USE = `DRAFT — pending legal review. Last upda
 These Terms are an agreement between you, and any organization you act for, and Airsoft Atlas, LLC, a Michigan limited liability company ("Atlas"). By creating an organizer account or using the Atlas for Organizers app (the "App"), you agree to these Terms of Use. If you do not agree, do not use the App.
 
 2. Eligibility & Authority
-You must be at least 18 and authorized to act for the organization or group you run events for. You must have written permission from each venue's owner or operator to hold your event there, and show it to Atlas if asked. You must carry [FILL IN: organizer insurance, for example "any insurance the venue or the law requires" or a fixed minimum].
+You must be at least 18 and authorized to act for the organization or group you run events for. You must have written permission from each venue's owner or operator to hold your event there, and show it to Atlas if asked. You must carry general liability insurance of at least $1,000,000 per occurrence for each event, and show proof to Atlas if asked.
 
 3. What Atlas Is — and Isn't
 Atlas is a platform that helps you list your events, sell tickets, and connect with players looking for games. Atlas is not a co-organizer, host, or operator of your events or of any venue, and does not supervise, staff, or assume any responsibility for the events you create, run, or the conduct of play at your venue. You remain solely responsible for safety, rules, insurance, permits, and legal compliance for every event you run.
@@ -161,7 +179,7 @@ Through the App, you can see real names and waiver signatures for players attend
 Ticket payments are processed by Stripe. Atlas charges the Atlas Fee, which covers ticketing and card payment processing: 3.5% of the ticket price plus $1.30 per ticket, with no per-ticket cap. For each event you choose who pays it: it is deducted from your payout and players pay the ticket price you set; it is added to the player's price at checkout; or it is split, where players pay a card payment processing portion of 2.9% of the ticket price plus $0.30 per ticket at checkout and the rest is deducted from your payout. The choice locks once the event has its first booking. Players see the total they will pay, including any Atlas Fee, before they pay. Payouts go to your own Stripe account and require you to complete Stripe's account setup, and you agree to Stripe's own terms. Atlas may change its fees with at least 30 days' notice; changes apply only to events published after the change.
 
 8. Canceled Events
-Atlas does not give players refunds. If you cancel an event, players who already paid receive an Atlas voucher for the amount of their ticket, redeemable on your other events, rather than a refund through Stripe. Each voucher shows its expiry date. You are responsible for honoring vouchers issued for your canceled events, and for any additional refund obligations that apply to you under the law or your own policies. If players dispute charges for one of your events and the disputes are lost, Atlas may recover those amounts from you, including by reversing the related payouts.
+Atlas does not give players refunds. If you cancel an event, players who already paid receive an Atlas voucher for the amount of their ticket, redeemable on your other events, rather than a refund through Stripe. Each voucher shows its expiry date. If Atlas has set up your account so that you handle cancellations yourself, no vouchers are issued: players are told you will contact them, and you are responsible for contacting them and for any refunds you owe. You are responsible for honoring vouchers issued for your canceled events, and for any additional refund obligations that apply to you under the law or your own policies. If players dispute charges for one of your events and the disputes are lost, Atlas may recover those amounts from you, including by reversing the related payouts.
 
 8a. Venue Waivers
 If the venue has its own waiver, you can require players to sign it in the App. Atlas presents and records it but does not review it.
@@ -202,7 +220,7 @@ To operate the app's core features, display your events to players, and give you
 Player names and waiver signatures tied to your events are shown to you as the organizer. Your public event listings (title, date, venue, address, price, photos) are visible to all players using the Atlas player app. Atlas runs on Google Firebase, uses Stripe for payment processing and Resend for email; they process and store data as our service providers. We do not sell your personal information or your players' information.
 
 5. Data Retention & Deletion
-You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for [FILL IN: waiver retention period] as a record for both you and the player who signed.
+You have two choices in the App. Deactivate my account hides your account and keeps your information for 12 months in case you come back; if you don't sign in again within 12 months, we delete it permanently. Delete my account erases your account and its information within 30 days. In both cases we keep payment, payout and booking records for tax, accounting and dispute purposes, and waiver signatures collected for your events are kept for 7 years after the event, or until the youngest person who signed turns 21, whichever is later as a record for both you and the player who signed.
 
 6. Your Rights
 You can ask us for a copy of your information, or ask us to correct or delete it, by emailing support@airsoftatlas.app. We'll respond within 45 days. You can also change most of it directly in the app.
@@ -251,7 +269,11 @@ This Agreement, together with the Terms of Use and Privacy Policy, is the entire
 // relying on it. Bump STAFF_AGREEMENT_VERSION whenever the text changes
 // meaningfully: every staff member then has to accept again before their
 // next check-in (the staff grant's agreementVersion is checked on sign-in).
-export const STAFF_AGREEMENT_VERSION = "2027-01-01";
+// Not bumped for 2027 (Michael wants the update as easy as possible): the
+// only staff changes are the support contact, the "Terms of Use" name and the
+// line on suspended access, and bumping would stop every staff member at
+// their next check-in. New staff accept the new text.
+export const STAFF_AGREEMENT_VERSION = "2026-10-27-draft";
 export const STAFF_SUPPORT_CONTACT = "support@airsoftatlas.app";
 
 export function staffAgreementText(fieldNames) {
