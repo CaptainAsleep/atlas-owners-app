@@ -2,8 +2,9 @@
 // re-accept (branch legal-text-2027, from the Dec 11 2026 Atlas legal draft
 // and its AI review). NOT REVIEWED BY AN ATTORNEY. This file is identical in
 // atlas-owners-app and atlas-major-app; change both together.
-// Before this ships, fill every "[FILL IN: ...]" below (legal-notice address
-// and county; Michael chose the county of Atlas's main office), make sure
+// Contact is email and Discord only, and disputes go to "courts located in
+// Michigan" with no county (Michael, Dec 29); add the mailing address once
+// Atlas has its PO box or virtual mailbox (never a home address). Make sure
 // support@airsoftatlas.app exists, and build the Deactivate / Delete my
 // account options and purge job that Privacy section 5 describes. Bump
 // CURRENT_TERMS_VERSION whenever the text changes meaningfully — that
@@ -79,10 +80,10 @@ To the maximum extent permitted by law, Atlas is not liable for indirect, incide
 When we change these Terms in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas. Until you accept, the version you last accepted still applies to you.
 
 14. Governing Law
-These Terms are governed by the laws of the State of Michigan, without regard to its conflict-of-law rules. Any dispute that we can't resolve by talking it through will be heard in the state or federal courts located in [FILL IN: county] County, Michigan, and you and Atlas agree to those courts' jurisdiction. Either of us may bring a qualifying claim in small claims court instead.
+These Terms are governed by the laws of the State of Michigan, without regard to its conflict-of-law rules. Any dispute that we can't resolve by talking it through will be heard in the state or federal courts located in Michigan, and you and Atlas agree to those courts' jurisdiction. Either of us may bring a qualifying claim in small claims court instead.
 
 15. Contact
-Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
+Airsoft Atlas, LLC. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
 export const PRIVACY_POLICY = `Last updated: January 1, 2027
 
@@ -111,7 +112,7 @@ We use reasonable technical measures, including Firebase's security rules, to pr
 When we change this policy in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas.
 
 9. Contact
-Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
+Airsoft Atlas, LLC. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
 export const EULA = `Last updated: January 1, 2027
 
@@ -200,10 +201,10 @@ To the maximum extent permitted by law, Atlas is not liable for indirect, incide
 When we change these Terms in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas. Until you accept, the version you last accepted still applies to you.
 
 14. Governing Law
-These Terms are governed by the laws of the State of Michigan, without regard to its conflict-of-law rules. Any dispute that we can't resolve by talking it through will be heard in the state or federal courts located in [FILL IN: county] County, Michigan, and you and Atlas agree to those courts' jurisdiction. Either of us may bring a qualifying claim in small claims court instead.
+These Terms are governed by the laws of the State of Michigan, without regard to its conflict-of-law rules. Any dispute that we can't resolve by talking it through will be heard in the state or federal courts located in Michigan, and you and Atlas agree to those courts' jurisdiction. Either of us may bring a qualifying claim in small claims court instead.
 
 15. Contact
-Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
+Airsoft Atlas, LLC. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
 export const ORGANIZER_PRIVACY_POLICY = `DRAFT — pending legal review. Last updated: January 1, 2027
 
@@ -232,7 +233,7 @@ We use reasonable technical measures, including Firebase's security rules, to pr
 When we change this policy in a way that matters, we'll show you the new version in the App and ask you to accept it before you keep using Atlas.
 
 9. Contact
-Airsoft Atlas, LLC, [FILL IN: legal-notice address]. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
+Airsoft Atlas, LLC. Email support@airsoftatlas.app, or reach us on the Atlas Discord.`;
 
 export const ORGANIZER_EULA = `DRAFT — pending legal review. Last updated: January 1, 2027
 
