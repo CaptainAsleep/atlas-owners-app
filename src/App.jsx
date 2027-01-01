@@ -6,7 +6,7 @@ import {
   Home, Menu, ScanLine, Sun, Moon, MoreHorizontal, BarChart3,} from "lucide-react";
 import QRCode from "qrcode";
 import { useOwnerAuth } from "./hooks/useOwnerAuth";
-import { CURRENT_TERMS_VERSION, TERMS_OF_USE, PRIVACY_POLICY, EULA, ORGANIZER_TERMS_VERSION, ORGANIZER_TERMS_OF_USE, ORGANIZER_PRIVACY_POLICY, ORGANIZER_EULA, STAFF_AGREEMENT_VERSION, staffAgreementText } from "./legalText";
+import { CURRENT_TERMS_VERSION, TERMS_OF_USE, PRIVACY_POLICY, EULA, ORGANIZER_TERMS_VERSION, ORGANIZER_TERMS_OF_USE, ORGANIZER_PRIVACY_POLICY, ORGANIZER_EULA, STAFF_AGREEMENT_VERSION, staffAgreementText, TERMS_CHANGES_2027, ORGANIZER_TERMS_CHANGES_2027 } from "./legalText";
 import { useMyStaffGrants, useFieldStaff, acceptStaffAgreement, runAcceptStaffInvites, staffErrorMessage, STAFF_CAP, VISIBLE_STAFF_JOBS, STAFF_JOB_LABELS, DECLINE_NOTE_MAX, cleanPerms, useCrew, inviteCrew, resendCrewInvite, removeCrewMember, cancelCrewInvite, setCrewSettings, useEventAssignments, useAssignmentsForEvents, assignmentOn, saveAssignment, setStaffNotNeeded, useMyAssignments, useEventsByIds, declineAssignment, undoDecline, staffDayOpenClient, staffDayStartedClient, loadPackCheck, savePackCheck, staffAttentionItems } from "./hooks/useStaff";
 import { useAllFields, useMyFields, useMyPendingClaims, useFieldActions, useBannedPlayers, useBanActions, useFieldShippingAddress, useShippingAddressActions } from "./hooks/useOwnerFields";
 import { useOwnerEvents, useOwnerEventActions, useAfterActionCandidate, useVenueHosting } from "./hooks/useOwnerEvents";
@@ -597,6 +597,7 @@ function LoginScreen({ signIn, signUp, sendPasswordReset, signInWithGoogle, requ
     if (code === "auth/weak-password") return "Password needs to be at least 6 characters.";
     if (code === "auth/invalid-credential" || code === "auth/wrong-password") return "Incorrect email or password.";
     if (code === "auth/user-not-found") return "No account found with that email.";
+    if (code === "auth/user-disabled") return "This account is deactivated. Email support@airsoftatlas.app to turn it back on.";
     return "Something went wrong — try again.";
   };
 
@@ -4800,11 +4801,17 @@ function LoadingScreen() {
 // `kind` picks the agreement set: "field" (field owners, the original text)
 // or "organizer" (event organizers, DRAFT). App() passes a `key` per kind so
 // the tab/checkbox state resets if both are ever needed back to back.
-function LegalAgreementScreen({ onAccept, kind = "field", staffFieldNames = [] }) {
+// Two modes. A new account reads the documents and ticks the box. An account
+// that accepted an earlier version (updated, 2027 terms) sees a short "what
+// changed" list, can open any full document, and agrees with one tap: the
+// button's own words say that tapping it agrees, so there's no separate box.
+function LegalAgreementScreen({ onAccept, kind = "field", staffFieldNames = [], updated = false }) {
   const isStaffKind = kind === "staff";
-  const [tab, setTab] = useState(isStaffKind ? "staff" : "terms");
-  const [checked, setChecked] = useState(false);
+  const showUpdate = updated && !isStaffKind;
+  const [tab, setTab] = useState(isStaffKind ? "staff" : showUpdate ? null : "terms");
+  const [checked, setChecked] = useState(showUpdate);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   const isOrganizerKind = kind === "organizer";
   // Field Staff Logins (2026-10-27): staff accept one short agreement about
@@ -4816,43 +4823,83 @@ function LegalAgreementScreen({ onAccept, kind = "field", staffFieldNames = [] }
         { key: "privacy", label: "Privacy Policy", text: isOrganizerKind ? ORGANIZER_PRIVACY_POLICY : PRIVACY_POLICY },
         { key: "eula", label: "EULA", text: isOrganizerKind ? ORGANIZER_EULA : EULA },
       ];
-  const activeText = TABS.find((t) => t.key === tab).text;
+  const activeText = TABS.find((t) => t.key === tab)?.text || "";
+  const changes = isOrganizerKind ? ORGANIZER_TERMS_CHANGES_2027 : TERMS_CHANGES_2027;
 
   const handleAccept = async () => {
     setSaving(true);
-    await onAccept();
-    setSaving(false);
+    setError("");
+    try {
+      await onAccept();
+    } catch (err) {
+      console.error("accept terms failed:", err);
+      setError("We couldn't save your agreement. Check your connection and try again. If it keeps happening, contact support.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="h-screen flex flex-col" style={{ ...flatBg }}>
       <style>{FONTS}</style>
       <div className="px-6 pt-8 pb-3">
-        <h1 className="text-[18px] font-semibold mb-1" style={{ ...display, color: T.ash }}>Before you continue</h1>
-        <p className="text-[12px]" style={{ ...body, color: T.ashDim }}>Please read and agree to the following.</p>
+        <h1 className="text-[18px] font-semibold mb-1" style={{ ...display, color: T.ash }}>{showUpdate ? "Terms updated for 2027" : "Before you continue"}</h1>
+        <p className="text-[12px]" style={{ ...body, color: T.ashDim }}>{showUpdate ? "Here's what changed. Your account, events and payouts stay as they are." : "Please read and agree to the following."}</p>
       </div>
-      <div className="px-6 flex gap-1" style={{ borderBottom: `1px solid ${T.line}` }}>
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className="px-2 py-2 text-[12px] font-semibold transition-transform duration-100 active:scale-95"
-            style={{ ...body, color: tab === t.key ? T.ash : T.ashFaint, borderBottom: tab === t.key ? `2px solid ${T.ash}` : "2px solid transparent" }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
-        <p className="text-[12px] whitespace-pre-wrap" style={{ ...body, color: T.ashDim, lineHeight: 1.6 }}>{activeText}</p>
-      </div>
+      {(() => {
+        const tabRow = (
+          <div className="flex gap-1" style={{ borderBottom: `1px solid ${T.line}` }}>
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setTab(showUpdate && tab === t.key ? null : t.key)}
+                className="px-2 py-2 text-[12px] font-semibold transition-transform duration-100 active:scale-95"
+                style={{ ...body, color: tab === t.key ? T.ash : T.ashFaint, borderBottom: tab === t.key ? `2px solid ${T.ash}` : "2px solid transparent" }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        );
+        const docText = <p className="text-[12px] whitespace-pre-wrap" style={{ ...body, color: T.ashDim, lineHeight: 1.6 }}>{activeText}</p>;
+        if (!showUpdate) {
+          return (
+            <>
+              <div className="px-6">{tabRow}</div>
+              <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">{docText}</div>
+            </>
+          );
+        }
+        // Updated: everything scrolls together, so a small phone still
+        // reaches the full text under the summary.
+        return (
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 pb-4">
+            <ul className="flex flex-col gap-2">
+              {changes.map((line) => (
+                <li key={line} className="flex gap-2 text-[13px]" style={{ ...body, color: T.ash, lineHeight: 1.45 }}>
+                  <span style={{ color: T.accent }}>•</span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[12px] mt-4 mb-1" style={{ ...body, color: T.ashFaint }}>Read the full text:</p>
+            {tabRow}
+            {tab && <div className="pt-3">{docText}</div>}
+          </div>
+        );
+      })()}
       <div className="px-6 pt-3 pb-6" style={{ borderTop: `1px solid ${T.line}`, background: T.void }}>
+        {showUpdate ? (
+          <p className="text-[12px] mb-3 text-center" style={{ ...body, color: T.ashDim }}>By tapping Agree &amp; Continue, you agree to the updated Terms of Use, Privacy Policy and EULA.</p>
+        ) : (
         <button onClick={() => setChecked(!checked)} className="w-full flex items-center gap-2 mb-3 text-left transition-transform duration-100 active:scale-[0.98]">
           <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center" style={{ border: `1.5px solid ${checked ? T.accent : T.ashFaint}`, background: checked ? T.accent : "transparent", borderRadius: 4 }}>
             {checked && <Check size={13} color={T.onAccent} strokeWidth={3} />}
           </div>
           <span className="text-[12px]" style={{ ...body, color: T.ashDim }}>{isStaffKind ? "I've read and agree to the Atlas Staff Agreement." : "I've read and agree to the Terms of Use, Privacy Policy, and EULA."}</span>
         </button>
+        )}
+        {error && <p className="text-[12px] mb-2 text-center" style={{ ...body, color: T.alert }}>{error}</p>}
         <button
           onClick={handleAccept}
           disabled={!checked || saving}
@@ -9097,7 +9144,7 @@ export default function App() {
     // No-field accounts see the claim gate first (so an organizer who signed
     // up here isn't asked to accept field-owner terms just to be pointed to
     // Atlas Major); the agreement comes up when they actually go to claim.
-    content = <LegalAgreementScreen key="field" kind="field" onAccept={() => acceptTerms(CURRENT_TERMS_VERSION)} />;
+    content = <LegalAgreementScreen key="field" kind="field" updated={typeof profile?.acceptedTermsVersion === "string"} onAccept={() => acceptTerms(CURRENT_TERMS_VERSION)} />;
   } else if (myFields.length > 0 && !profile.comped && !profile.feeModel) {
     // A real gate, not just a Settings entry — once an owner has actually
     // claimed a field (not before; claiming itself always stays open),
