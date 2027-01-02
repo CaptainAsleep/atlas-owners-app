@@ -449,6 +449,177 @@ function MapsEditor({ maps, onChange, folder, label, hint, deleteFiles = false, 
   );
 }
 
+// Venue gallery (2027-01-02). Stored as `galleryPhotos: [{ url, path,
+// caption? }]` on the field doc, in display order: the first photo is the
+// cover the player app shows first. Saves straight to the field doc on every
+// change, like Field Map. Files live under fieldGallery/{fieldId}/ and belong
+// to this field alone, so removing a photo also deletes its file.
+const MAX_GALLERY = 20;
+const GALLERY_CAPTION_MAX = 80;
+function GalleryCaptionInput({ value, onCommit, disabled }) {
+  const [v, setV] = useState(value);
+  useEffect(() => { setV(value); }, [value]);
+  return (
+    <input
+      value={v}
+      disabled={disabled}
+      maxLength={GALLERY_CAPTION_MAX}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => { if (v.trim() !== value) onCommit(v.trim()); }}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      placeholder="Caption (optional)"
+      className="w-full min-w-0 px-2 py-1.5 text-[11px] bg-transparent outline-none"
+      style={{ ...body, border: `1px solid ${T.line}`, borderRadius: 4, color: T.ash }}
+    />
+  );
+}
+function GalleryEditor({ photos, onChange, folder, disabled = false }) {
+  const inputRef = useRef(null);
+  const [uploading, setUploading] = useState(null); // { done, total } while uploading
+  const [err, setErr] = useState("");
+  const [confirmKey, setConfirmKey] = useState(null);
+  const list = Array.isArray(photos) ? photos : [];
+  const keyOf = (p) => p.path || p.url;
+  const busy = disabled || !!uploading;
+  const commit = async (next) => {
+    setErr("");
+    try {
+      await onChange(next);
+      return true;
+    } catch {
+      setErr("Couldn't save that change — try again.");
+      return false;
+    }
+  };
+  const onPick = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length || !folder) return;
+    const room = MAX_GALLERY - list.length;
+    if (room <= 0) { setErr(`Up to ${MAX_GALLERY} photos.`); return; }
+    const batch = files.slice(0, room);
+    setErr("");
+    setUploading({ done: 0, total: batch.length });
+    let current = list;
+    let failed = 0;
+    for (let i = 0; i < batch.length; i++) {
+      try {
+        // Storage rules cap images at 5 MB. 1,600px on the long edge stays
+        // sharp in the player app's full-screen viewer.
+        const LIMIT = 4.8 * 1024 * 1024;
+        let blob = await resizeImageFile(batch[i], 1600, 0.85);
+        if (blob.size >= LIMIT) blob = await resizeImageFile(batch[i], 1600, 0.65);
+        const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const path = `${folder}/${id}.jpg`;
+        const sRef = ref(storage, path);
+        await uploadBytes(sRef, blob, { contentType: "image/jpeg" });
+        const url = await getDownloadURL(sRef);
+        const next = [...current, { url, path }];
+        await onChange(next);
+        current = next;
+      } catch {
+        failed += 1;
+      }
+      setUploading({ done: i + 1, total: batch.length });
+    }
+    setUploading(null);
+    const skipped = files.length - batch.length;
+    if (failed) setErr(`${failed === 1 ? "One photo" : `${failed} photos`} didn't upload — try again.`);
+    else if (skipped) setErr(`Up to ${MAX_GALLERY} photos, so ${skipped === 1 ? "one wasn't" : `${skipped} weren't`} added.`);
+  };
+  const move = (i, j) => {
+    if (j < 0 || j >= list.length || i === j) return;
+    const next = [...list];
+    const [p] = next.splice(i, 1);
+    next.splice(j, 0, p);
+    commit(next);
+  };
+  const setCaption = (i, caption) => commit(list.map((p, j) => {
+    if (j !== i) return p;
+    const { caption: _old, ...rest } = p;
+    return caption ? { ...rest, caption } : rest;
+  }));
+  const remove = async (p) => {
+    setConfirmKey(null);
+    const ok = await commit(list.filter((x) => keyOf(x) !== keyOf(p)));
+    if (ok && p.path) {
+      try {
+        await deleteObject(ref(storage, p.path));
+      } catch {
+        // file may already be gone — not worth failing the UI over
+      }
+    }
+  };
+  const smallBtn = { ...body, border: `1px solid ${T.line}`, color: T.ashDim, borderRadius: 4, minWidth: 30, minHeight: 30 };
+  const off = (cond) => ({ ...smallBtn, opacity: cond ? 0.35 : 1 });
+  return (
+    <div className="mb-4">
+      <Eyebrow>Venue Gallery Photos</Eyebrow>
+      <p className="text-[11px] mb-2 -mt-1" style={{ ...body, color: T.ashFaint }}>
+        Players see these on your field page, in this order. The first photo is the cover. Changes save right away.
+      </p>
+      {list.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-2">
+          {list.map((p, i) => {
+            const k = keyOf(p);
+            const confirming = confirmKey === k;
+            return (
+              <div key={k} className="flex flex-col gap-1.5 p-1.5" style={{ background: T.panelAlt, border: `1px solid ${T.line}`, borderRadius: 4 }}>
+                <a href={p.url} target="_blank" rel="noopener noreferrer" className="relative block w-full" style={{ aspectRatio: "4 / 3" }}>
+                  <img src={p.url} alt={p.caption || `Gallery photo ${i + 1}`} className="absolute inset-0 w-full h-full" style={{ objectFit: "cover", borderRadius: 4 }} />
+                  {i === 0 && (
+                    <span className="absolute left-1 top-1 px-1.5 py-0.5 text-[9px] font-semibold uppercase" style={{ ...mono, background: "rgba(0,0,0,0.65)", color: "#FFFFFF", borderRadius: 3, letterSpacing: "0.08em" }}>Cover</span>
+                  )}
+                </a>
+                <GalleryCaptionInput value={p.caption || ""} disabled={busy} onCommit={(c) => setCaption(i, c)} />
+                {confirming ? (
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex-1 text-[11px]" style={{ ...body, color: T.ashDim }}>Delete?</span>
+                    <button onClick={() => remove(p)} className="px-2 text-[11px] font-semibold transition-transform duration-100 active:scale-95" style={{ ...smallBtn, background: T.alert, color: T.onAlert, border: "none" }}>Delete</button>
+                    <button onClick={() => setConfirmKey(null)} className="px-2 text-[11px] transition-transform duration-100 active:scale-95" style={smallBtn}>Keep</button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => move(i, i - 1)} disabled={busy || i === 0} aria-label="Move earlier" className="text-[13px] transition-transform duration-100 active:scale-95" style={off(busy || i === 0)}>←</button>
+                    <button onClick={() => move(i, i + 1)} disabled={busy || i === list.length - 1} aria-label="Move later" className="text-[13px] transition-transform duration-100 active:scale-95" style={off(busy || i === list.length - 1)}>→</button>
+                    {i > 0 && (
+                      <button onClick={() => move(i, 0)} disabled={busy} aria-label="Make cover photo" className="px-1.5 text-[10px] font-semibold transition-transform duration-100 active:scale-95" style={off(busy)}>Cover</button>
+                    )}
+                    <span className="flex-1" />
+                    {!disabled && (
+                      <button onClick={() => setConfirmKey(k)} disabled={busy} aria-label="Delete photo" className="flex items-center justify-center transition-transform duration-100 active:scale-95" style={off(busy)}>
+                        <Trash2 size={14} color={T.alert} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {!disabled && list.length < MAX_GALLERY && (
+        <>
+          <input ref={inputRef} type="file" accept="image/*" multiple onChange={onPick} className="hidden" />
+          <button
+            onClick={() => inputRef.current?.click()}
+            disabled={!!uploading}
+            className="w-full flex items-center justify-center gap-2 py-3 transition-transform duration-100 active:scale-95"
+            style={{ background: T.panelAlt, border: `1px dashed ${T.line}`, borderRadius: 4, opacity: uploading ? 0.6 : 1 }}
+          >
+            <ImageIcon size={16} color={T.ashDim} />
+            <span className="text-[12px]" style={{ ...body, color: T.ashDim }}>
+              {uploading ? `Uploading ${Math.min(uploading.done + 1, uploading.total)} of ${uploading.total}…` : list.length ? "Add more photos" : "Add photos"}
+            </span>
+          </button>
+        </>
+      )}
+      <p className="text-[11px] mt-1" style={{ ...body, color: T.ashFaint }}>{list.length} of {MAX_GALLERY} photos</p>
+      {err && <p className="text-[11px] mt-1" style={{ ...body, color: T.alert }}>{err}</p>}
+    </div>
+  );
+}
+
 function Eyebrow({ children }) {
   return (
     <div className="text-[10px] font-semibold uppercase mb-2" style={{ ...mono, color: T.ashFaint, letterSpacing: "0.1em" }}>
@@ -2568,8 +2739,24 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
     setFieldMaps(next);
     await updateFieldProfile(field.id, { maps: next });
   };
-  const [galleryUploading, setGalleryUploading] = useState(false);
-  const galleryInputRef = React.useRef(null);
+  // Gallery saves straight to the field doc too (GalleryEditor). Rolls the
+  // on-screen list back if the write fails, so it never shows an order or
+  // caption that didn't save.
+  // galleryRef, not `gallery`: a multi-photo upload keeps calling the
+  // saveGallery from the render it started in, where `gallery` is stale.
+  const galleryRef = React.useRef(gallery);
+  const saveGallery = async (next) => {
+    const prev = galleryRef.current;
+    galleryRef.current = next;
+    setGallery(next);
+    try {
+      await updateFieldProfile(field.id, { galleryPhotos: next });
+    } catch (err) {
+      galleryRef.current = prev;
+      setGallery(prev);
+      throw err;
+    }
+  };
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -2658,39 +2845,6 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
     } finally {
       setBannerUploading(false);
     }
-  };
-
-  const handleGalleryPick = () => galleryInputRef.current?.click();
-  const handleGallerySelected = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setGalleryUploading(true);
-    setError("");
-    try {
-      const resized = await resizeImageFile(file, 1000, 0.85);
-      const fileName = `${Date.now()}.jpg`;
-      const storageRef = ref(storage, `fieldGallery/${field.id}/${fileName}`);
-      await uploadBytes(storageRef, resized, { contentType: "image/jpeg" });
-      const url = await getDownloadURL(storageRef);
-      const nextGallery = [...gallery, { url, path: `fieldGallery/${field.id}/${fileName}` }];
-      setGallery(nextGallery);
-      await updateFieldProfile(field.id, { galleryPhotos: nextGallery });
-    } catch (err) {
-      setError("Couldn't upload that photo — try again.");
-    } finally {
-      setGalleryUploading(false);
-    }
-  };
-  const removeGalleryPhoto = async (photo) => {
-    const nextGallery = gallery.filter((g) => g.url !== photo.url);
-    setGallery(nextGallery);
-    try {
-      await deleteObject(ref(storage, photo.path));
-    } catch {
-      // file may already be gone — not worth failing the UI over
-    }
-    await updateFieldProfile(field.id, { galleryPhotos: nextGallery });
   };
 
   const handleSave = async () => {
@@ -2906,27 +3060,7 @@ function FieldManageScreen({ field, events = [], onBack, updateFieldProfile, onO
           </button>
         </div>
 
-        <Eyebrow>Venue Gallery Photos</Eyebrow>
-        <div className="flex flex-wrap gap-2 mb-4">
-          {gallery.map((g) => (
-            <div key={g.url} className="relative w-20 h-20">
-              <img src={g.url} alt="" className="w-full h-full" style={{ objectFit: "cover", borderRadius: 4 }} />
-              <button onClick={() => removeGalleryPhoto(g)} className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center transition-transform duration-100 active:scale-95" style={{ background: T.alert, borderRadius: 999 }}>
-                <span style={{ color: T.onAlert, fontSize: 11, lineHeight: 1 }}>×</span>
-              </button>
-            </div>
-          ))}
-          <input ref={galleryInputRef} type="file" accept="image/*" onChange={handleGallerySelected} className="hidden" />
-          <button
-            onClick={handleGalleryPick}
-            disabled={galleryUploading}
-            className="w-20 h-20 flex flex-col items-center justify-center gap-1 transition-transform duration-100 active:scale-95"
-            style={{ background: T.panelAlt, border: `1px dashed ${T.line}`, borderRadius: 4 }}
-          >
-            <ImageIcon size={16} color={T.ashDim} />
-            <span className="text-[9px]" style={{ ...body, color: T.ashFaint }}>{galleryUploading ? "…" : "Add Photo"}</span>
-          </button>
-        </div>
+        <GalleryEditor photos={gallery} onChange={saveGallery} folder={`fieldGallery/${field.id}`} />
 
         <MapsEditor
           label="Field Map"
@@ -3771,7 +3905,7 @@ function EventEditScreen({ field, venueMode = false, ownerUid, defaultHostName =
   // no way to remove a patch once attached, short of the non-obvious
   // "clear just the name text" side effect. Also tries to delete the
   // uploaded file itself, same "best-effort, not worth failing the UI
-  // over" pattern as FieldManageScreen's removeGalleryPhoto — the upload
+  // over" pattern as GalleryEditor's photo delete — the upload
   // path is deterministic (one file per event), so a re-attach later just
   // overwrites it either way even if this delete silently no-ops.
   const removePatch = async () => {
